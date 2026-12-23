@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Ask shows the answer as it is written, can be stopped, and remembers the conversation for follow-up questions.
 - Ask lets you pick the agent and the project.
 - Usage tab: tokens, requests and estimated cost for today, 7 or 30 days, with a chart per day and a split by provider and model in the colours and with the logos of the providers. eay-core 0.20 and newer also split it by app.
+- The Usage tab shows what is left of each connected subscription and when it resets, the tightest first. Accounts are numbered, not shown by email address.
 - A global shortcut opens the notch with the cursor in the task field: ⌥ Space, or Ctrl+Alt+Space on Windows. It is off by default. Esc closes the notch.
 - "Tuck away when idle" for screens without a camera housing. On by default on Windows.
 - The notch also finds an `eay-gateway` that another EAY app installed in `~/.eay-gateway/bin`.

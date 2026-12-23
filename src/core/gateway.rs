@@ -207,7 +207,7 @@ impl Gateway {
 }
 
 /// The items of a JSON list that can be read.
-fn list<T: serde::de::DeserializeOwned>(value: &Value) -> Vec<T> {
+pub(super) fn list<T: serde::de::DeserializeOwned>(value: &Value) -> Vec<T> {
     let items = value.as_array().into_iter().flatten();
     items.filter_map(|item| T::deserialize(item).ok()).collect()
 }

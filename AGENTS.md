@@ -14,11 +14,12 @@ src/
 │   ├── prefs.rs       # PrefsMsg
 │   ├── shelf.rs       # ShelfMsg: dropped files, clipboard history, sharing
 │   ├── timer.rs       # TimerMsg
-│   └── usage.rs       # UsageMsg: range and data of the Usage tab
+│   └── usage.rs       # UsageMsg: range and data of the Usage tab, subscription limits
 ├── core/              # Pure domain, gateway HTTP/SSE client, persistent prefs
 │   ├── ask.rs         # One task: sends it, reads the answer stream, can hang up
 │   ├── brand.rs       # Name, logo and colour of a provider, from assets/providers
 │   ├── gateway.rs
+│   ├── limits.rs      # What is left of each subscription account
 │   ├── look.rs        # Glass presets, layout, material, darkness, tint, edge light
 │   ├── prefs.rs
 │   ├── shelf.rs       # Clip, Shelf, thumbnails
@@ -82,6 +83,11 @@ src/
 
 - `assets/providers/<provider id>.png`, 64 × 64. `build.rs` puts every file there into the app; the colour comes from the logo itself. Add an id to `known` in `core/brand.rs` only if its name or file differs.
 - A logo must be visible on a dark panel: give black marks a white background.
+
+## Subscription Limits
+
+- The gateway asks the providers' own usage pages for them. Load them only while the Usage tab is visible, and never poll in the background.
+- Never show the email address or label of an account: the notch is on screen during calls and recordings.
 
 ## Windows
 

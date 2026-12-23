@@ -1,13 +1,18 @@
-//! Usage tab: tokens and estimated cost per day, provider, model and app.
+//! Usage tab: tokens and estimated cost per day, provider, model and app, and what is left of the
+//! subscriptions.
 
 use crate::app::{Msg, Notch, UsageMsg};
 use crate::core::brand::Brand;
+use crate::core::limits::{Account, Limits, Window};
 use crate::core::usage::{Range, Share, Usage};
 use crate::ui::controls::{card, segments};
 use eayui_components::ui;
 use eayui_core::{AccessRole, Accessible, EayTheme, ImageFit, ImageId, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const LOGO_IMAGES: u64 = 0xEA7_2000;
+/// Percent left from which a limit is shown in red.
+const LOW: u8 = 15;
 const MAX_MODELS: usize = 6;
 const MAX_APPS: usize = 6;
 
@@ -40,6 +45,12 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let head = ui!(arena, t => Column(w_full, shrink_0, gap: 14.0, children: [for p in parts { p }]));
     let mut cards = vec![card(app, arena, t, head)];
 
+    if let Some(l) = &app.usage.limits {
+        let rows = limits(arena, t, l);
+        if !rows.is_empty() {
+            cards.push(section(app, arena, t, "Limits", rows));
+        }
+    }
     if !usage.providers.is_empty() {
         let mut rows = vec![split(arena, t, usage)];
         for p in &usage.providers {
@@ -119,6 +130,83 @@ fn days(arena: &mut UiArena, t: &EayTheme, usage: &Usage) -> NodeId {
     )
 }
 
+fn limits(arena: &mut UiArena, t: &EayTheme, limits: &Limits) -> Vec<NodeId> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut rows: Vec<NodeId> = limits.accounts.iter().map(|a| account(arena, t, a, now)).collect();
+    for (label, brands) in [("Nothing used", &limits.full), ("Could not check", &limits.unknown)] {
+        if !brands.is_empty() {
+            let logos: Vec<NodeId> = brands.iter().map(|b| logo(arena, t, b, 18.0)).collect();
+            let names: Vec<&str> = brands.iter().map(|b| b.name.as_str()).collect();
+            let names = Accessible::new(AccessRole::Image, format!("{label}: {}", names.join(", ")));
+            let logos = div().row().grow(1.0).min_w(0.0).wrap().gap(6.0).accessible(names).children(logos).build(arena);
+            rows.push(ui!(arena, t =>
+                Row(w_full, shrink_0, items_center, gap: 12.0, children: [
+                    Container(w: 100.0, shrink_0, child: Text(label, size: t.type_scale.caption, color: t.colors.text_muted, no_wrap)),
+                    logos,
+                ])
+            ));
+        }
+    }
+    rows
+}
+
+fn account(arena: &mut UiArena, t: &EayTheme, account: &Account, now: u64) -> NodeId {
+    let c = &t.colors;
+    let mark = logo(arena, t, &account.brand, 26.0);
+    let windows: Vec<NodeId> = account.windows.iter().map(|w| window(arena, t, w, color(t, &account.brand), now)).collect();
+    ui!(arena, t =>
+        Row(w_full, shrink_0, items_center, gap: 10.0, children: [
+            mark,
+            Column(grow: 1.0, min_w: 0.0, gap: 1.0, children: [
+                Text(account.brand.name.as_str(), size: t.type_scale.small, color: c.text, max_lines: 1),
+                Text(account.plan.as_str(), size: t.type_scale.caption, color: c.text_muted, max_lines: 1),
+            ]),
+            Column(w: 420.0, shrink_0, gap: 5.0, children: [for w in windows { w }]),
+        ])
+    )
+}
+
+fn window(arena: &mut UiArena, t: &EayTheme, window: &Window, brand: Rgba, now: u64) -> NodeId {
+    let c = &t.colors;
+    let (fill, text) = if window.left <= LOW { (c.danger, c.danger) } else { (brand, c.text) };
+    let share = f32::from(window.left.min(100)) / 100.0;
+    let full = div().grow(share).basis_0().h(6.0).rounded(3.0).bg(fill).build(arena);
+    let rest = div().grow(1.0 - share).basis_0().build(arena);
+    let resets = window.resets_at.and_then(|at| at.checked_sub(now)).map_or_else(String::new, |s| format!("resets in {}", span(s)));
+    let left = format!("{}% left", window.left);
+    let bar = div()
+        .row()
+        .grow(1.0)
+        .basis_0()
+        .h(6.0)
+        .rounded(3.0)
+        .bg(c.surface)
+        .accessible(Accessible::new(AccessRole::Image, format!("{}: {left}", window.name)))
+        .children([full, rest])
+        .build(arena);
+    let left = number(arena, t, &left, text, 58.0);
+    let resets = number(arena, t, &resets, c.text_muted, 112.0);
+    ui!(arena, t =>
+        Row(w_full, shrink_0, items_center, gap: 8.0, children: [
+            Container(w: 132.0, shrink_0, child: Text(window.name.as_str(), size: t.type_scale.caption, color: c.text_secondary, max_lines: 1)),
+            bar,
+            left,
+            resets,
+        ])
+    )
+}
+
+/// The two largest units of a time in seconds, such as `3h 25m`.
+fn span(seconds: u64) -> String {
+    let minutes = seconds.div_ceil(60);
+    let (days, hours) = (minutes / 1_440, minutes / 60 % 24);
+    match (days, hours, minutes % 60) {
+        (0, 0, m) => format!("{m}m"),
+        (0, h, m) => format!("{h}h {m}m"),
+        (d, h, _) => format!("{d}d {h}h"),
+    }
+}
+
 fn color(t: &EayTheme, brand: &Brand) -> Rgba {
     brand.logo.as_ref().and_then(|l| l.color()).unwrap_or(t.colors.text_secondary)
 }
@@ -189,6 +277,14 @@ fn short(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_show_their_two_largest_units() {
+        let cases = [(0, "0m"), (59, "1m"), (3_600, "1h 0m"), (12_300, "3h 25m"), (86_400, "1d 0h"), (554_000, "6d 9h")];
+        for (seconds, text) in cases {
+            assert_eq!(span(seconds), text);
+        }
+    }
 
     #[test]
     fn large_numbers_are_shortened() {

@@ -3,6 +3,7 @@
 pub mod ask;
 pub mod brand;
 pub mod gateway;
+pub mod limits;
 pub mod look;
 pub mod prefs;
 pub mod shelf;

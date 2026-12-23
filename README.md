@@ -8,7 +8,7 @@ An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-
 - **Approve:** when an agent needs permission to run a tool, the notch opens with the full call and Approve / Deny buttons.
 - **Answer:** when an agent has a question, the notch shows it with the suggested answers and room for your own.
 - **Delegate:** click the notch, type a task and watch the answer as it is written. Pick the agent and the project, ask follow-up questions, or stop it. Tools that write wait for your approval.
-- **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app.
+- **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app. It also shows what is left of your subscriptions, such as the 5-hour and weekly limits of Claude and Codex, and when they reset.
 - **Shelf:** drag files onto the notch and send them with AirDrop, or with the share window on Windows. The last 20 copied texts, files and images are there too; click one to copy it again.
 - **Tools:** screenshot, terminal, mute, lock, keep the computer awake, a focus timer and a quick note.
 

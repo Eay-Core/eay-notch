@@ -4,6 +4,7 @@
 use crate::app::{AgentsMsg, AskMsg, Msg, Notch, Picker, PrefsMsg, ShelfMsg, Tab, UsageMsg};
 use crate::core::gateway::{Approval, Event, Gateway, Prompt, Question, Targets, Waiting};
 use crate::core::brand::Brand;
+use crate::core::limits::{Account, Limits, Window};
 use crate::core::shelf::Clip;
 use crate::core::usage::{Day, Range, Share, Usage};
 use crate::platform::{BatteryInfo, CANVAS};
@@ -63,6 +64,18 @@ fn usage(range: Range, days: &[u64]) -> UsageMsg {
     UsageMsg::Loaded(range, Ok(usage))
 }
 
+fn limits() -> UsageMsg {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let window = |name: &str, left, hours: u64| Window { name: name.into(), left, resets_at: Some(now + hours * 3_600 + 1_500) };
+    let account = |id: &str, plan: &str, windows| Account { brand: Brand::of(id), plan: plan.into(), windows };
+    let accounts = vec![
+        account("codex", "Plus", vec![window("Session (5h)", 8, 1), window("Weekly (7d)", 44, 90)]),
+        account("claude", "Claude Code", vec![window("Session (5h)", 30, 3), window("Weekly (7d)", 21, 15)]),
+        account("antigravity", "Free", vec![window("Claude & GPT (Weekly)", 99, 153)]),
+    ];
+    UsageMsg::Limits(Ok(Limits { accounts, full: ["copilot", "kiro"].map(Brand::of).into(), unknown: vec![Brand::of("cline")] }))
+}
+
 type Setup = fn(&mut Notch);
 const SCENES: &[(&str, Setup)] = &[
     ("closed", |app| app.expanded = false),
@@ -102,6 +115,7 @@ const SCENES: &[(&str, Setup)] = &[
     ("usage-today", |app| {
         app.tab = Tab::Usage;
         app.update(Msg::Usage(usage(Range::Today, &[1])));
+        app.update(Msg::Usage(limits()));
     }),
     ("usage-month", |app| {
         app.tab = Tab::Usage;
