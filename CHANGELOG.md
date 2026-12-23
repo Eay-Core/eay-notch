@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to eay-notch are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-23
+
+First release.
+
+### Added
+
+- Live view of the agents running in `eay-gateway`, with Approve and Deny for tool calls that need permission.
+- Ask: hand a task to an agent from the notch.
+- Shelf: drop files on the notch and send them with AirDrop, and copy again from the last 20 copied texts, files and images. History stays in memory and skips items marked as secret.
+- Focus timer, quick note, and tools for screenshot, terminal, mute, lock and keeping the Mac awake.
+- Apple's Liquid Glass on macOS 26 and newer, with five presets and separate controls for layout, material, darkness, tint and edge light. Older versions get a solid panel.
+- Color themes, accent colors, and settings for motion and hover behavior.

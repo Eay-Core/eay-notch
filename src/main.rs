@@ -1,0 +1,97 @@
+//! Agentic macOS Dynamic Island / Notch for `eay-core`.
+
+mod app;
+mod core;
+mod platform;
+mod ui;
+
+use app::Notch;
+use core::gateway::Gateway;
+use eayui_core::run_app;
+
+fn main() -> eayui_core::Result<()> {
+    run_app(Notch::new(Gateway::from_env()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::app::{Msg, Notch, Tab};
+    use super::core::gateway::{Approval, Event, Gateway};
+    use eayui_core::element::NodeKind;
+    use eayui_core::{AccessRole, EayApp, TestHarness};
+
+    fn event(id: &str, phase: &str) -> Event {
+        Event {
+            id: id.into(),
+            agent: None,
+            phase: phase.into(),
+            message: String::new(),
+        }
+    }
+
+    #[test]
+    fn tracks_runs_until_they_finish() {
+        let mut app = Notch::new(Gateway::new(String::new()));
+        for e in [
+            event("a", "queued"),
+            event("b", "queued"),
+            event("a", "thinking"),
+        ] {
+            app.track(e);
+        }
+        assert_eq!(app.runs, [event("a", "thinking"), event("b", "queued")]);
+        app.track(event("a", "failed"));
+        app.track(event("gone", "completed"));
+        assert_eq!(app.runs, [event("b", "queued")]);
+        assert_eq!(app.recent_runs.len(), 2);
+    }
+
+    #[test]
+    fn new_approval_opens_the_panel_with_the_full_call() {
+        let mut app = Notch::new(Gateway::new(String::new()));
+        app.update(Msg::Connected(vec![Approval {
+            id: "apr_1".into(),
+            agent: Some("builder".into()),
+            tool: "run_command".into(),
+            arguments: serde_json::json!({ "command": "rm -r build" }),
+        }]));
+        let ui = TestHarness::with_size(app, 660.0, 480.0);
+        for label in ["Approve", "Deny"] {
+            assert!(
+                ui.find_by_role_and_label(AccessRole::Button, label)
+                    .is_some(),
+                "{label}"
+            );
+        }
+        assert!(ui.arena().nodes.iter().any(
+            |n| matches!(&n.kind, NodeKind::Text { content, .. } if content.contains("rm -r build"))
+        ));
+    }
+
+    #[test]
+    fn tab_switching_and_timer_tick_work() {
+        let mut app = Notch::new(Gateway::new(String::new()));
+        app.expanded = true;
+        app.update(Msg::SelectTab(Tab::Timer));
+        assert_eq!(app.tab, Tab::Timer);
+        app.update(Msg::TimerPreset(1));
+        assert_eq!(app.timer_left, 60);
+        app.timer_running = true;
+        app.update(Msg::TimerTick);
+        assert_eq!(app.timer_left, 59);
+    }
+
+    #[test]
+    fn expanded_tabs_render_visible_body_content() {
+        let mut app = Notch::new(Gateway::new(String::new()));
+        app.expanded = true;
+        app.tab = Tab::Prefs;
+        let ui = TestHarness::with_size(app, 660.0, 480.0);
+        assert!(ui.find_by_role_and_label(AccessRole::Switch, "Liquid Glass").is_some());
+        assert!(ui.find_by_role_and_label(AccessRole::Button, "Preview animation").is_some());
+        assert!(ui.find_by_role_and_label(AccessRole::Button, "Quit eay-notch").is_some());
+        assert!(ui.arena().nodes.iter().any(
+            |n| matches!(&n.kind, NodeKind::Text { content, .. } if content.contains("Appearance"))
+        ));
+    }
+}

@@ -1,0 +1,140 @@
+name: Release
+
+# Push a tag like v0.2.0 after setting the version in Cargo.toml and adding its CHANGELOG.md
+# section. Run it by hand to get a signed build as an artifact without publishing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+
+jobs:
+  preflight:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+            grep -qF "## [$version]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build, sign and notarize
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      ZIP: eay-notch-v${{ needs.preflight.outputs.version }}-macos-arm64.zip
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: ./scripts/bundle-macos.sh
+      - name: Sign and notarize
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          # An unsigned build must never look like a release.
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || { echo "::error::Secret $name is not available to this repository"; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          cert="$RUNNER_TEMP/cert.p12"
+          key="$RUNNER_TEMP/notary.p8"
+          trap 'rm -f "$cert" "$key"; security delete-keychain "$keychain" || true' EXIT
+          pass=$(openssl rand -hex 16)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$cert"
+          printf '%s' "$APPLE_API_KEY_P8" > "$key"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$cert" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # one argument per keychain
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+          app=target/release/eay-notch.app
+          SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" ./scripts/bundle-macos.sh
+          ditto -c -k --keepParent "$app" "$ZIP"
+          xcrun notarytool submit "$ZIP" --key "$key" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 30m
+          # Fails if Apple rejected the app, so the job does too.
+          xcrun stapler staple "$app"
+          spctl --assess --type execute --verbose "$app"
+          rm "$ZIP"
+          ditto -c -k --keepParent "$app" "$ZIP"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64
+          path: ${{ env.ZIP }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release and cask
+    needs: [preflight, ci, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-arm64
+          path: dist
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum -- *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          awk -v h="## [$VERSION]" 'index($0, h) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
+          # shellcheck disable=SC2016 # the backticks are Markdown
+          printf '\n### Install\n\n```sh\nbrew install --cask nannndev/tap/eay-notch\n```\n\nApple Silicon, macOS 13 or newer. Signed with a Developer ID and notarized by Apple.\n' >> notes.md
+          flags=(); [[ "$TAG" == *-* ]] && flags=(--prerelease)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "eay-notch $TAG" --notes-file notes.md "${flags[@]}"
+          fi
+      - uses: actions/checkout@v7
+        if: ${{ !contains(github.ref_name, '-') }}
+        with:
+          repository: nannndev/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Update cask
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          sha=$(cut -d' ' -f1 dist/SHA256SUMS.txt)
+          mkdir -p tap/Casks
+          sed -e 1d -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$sha/" packaging/homebrew/eay-notch.rb > tap/Casks/eay-notch.rb
+          cd tap
+          git add Casks/eay-notch.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "eay-notch $VERSION"
+          git push

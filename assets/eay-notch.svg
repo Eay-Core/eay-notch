@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b8cff"/><stop offset=".5" stop-color="#7a5cf0"/><stop offset="1" stop-color="#12b886"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/>
+    </linearGradient>
+    <clipPath id="body"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+  <g clip-path="url(#body)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+    <path d="M242 100H782V214a66 66 0 0 1-66 66H308a66 66 0 0 1-66-66Z" fill="#000"/>
+  </g>
+  <circle cx="334" cy="192" r="26" fill="#30d158"/>
+  <g fill="url(#glass)" stroke="#fff" stroke-opacity=".7" stroke-width="8">
+    <rect x="204" y="352" width="616" height="184" rx="92"/>
+    <rect x="204" y="588" width="184" height="184" rx="64"/>
+    <rect x="636" y="588" width="184" height="184" rx="64"/>
+  </g>
+  <rect x="420" y="588" width="184" height="184" rx="64" fill="#fff"/>
+  <circle cx="296" cy="444" r="52" fill="#fff"/>
+</svg>
