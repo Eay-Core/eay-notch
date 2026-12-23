@@ -10,13 +10,14 @@ pub const INSTALL_COMMAND: &str = "brew install nannndev/tap/eay-gateway";
 const FORMULA: &str = "nannndev/tap/eay-gateway";
 
 /// The installed `eay-gateway`. An app opened from Finder has a bare PATH, so Homebrew's folders
-/// are looked at too.
+/// are looked at too, and then the folder where other eay apps install it.
 pub fn find() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
-        .map(|dir| dir.join("eay-gateway"))
-        .find(|bin| bin.is_file())
+    find_in(std::env::split_paths(&path).chain(["/opt/homebrew/bin".into(), "/usr/local/bin".into()]), std::env::home_dir())
+}
+
+fn find_in(dirs: impl Iterator<Item = PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    dirs.chain(home.map(|h| h.join(".eay-gateway/bin"))).map(|dir| dir.join("eay-gateway")).find(|bin| bin.is_file())
 }
 
 /// Starts the gateway. It outlives the notch and stops by itself after 30 minutes without
@@ -118,6 +119,20 @@ fn run(program: &Path, args: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_shared_install_after_homebrew() {
+        let home = std::env::temp_dir().join(format!("eay-notch-find-{}", std::process::id()));
+        let (brew, shared) = (home.join("brew"), home.join(".eay-gateway/bin"));
+        for dir in [&brew, &shared] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("eay-gateway"), "").unwrap();
+        }
+        let find = |dirs: &[&PathBuf]| find_in(dirs.iter().map(|d| (*d).clone()), Some(home.clone()));
+        assert_eq!(find(&[&brew]), Some(brew.join("eay-gateway")));
+        assert_eq!(find(&[]), Some(shared.join("eay-gateway")));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn only_a_gateway_from_the_same_homebrew_is_replaced() {
