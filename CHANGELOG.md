@@ -3,6 +3,12 @@
 All notable changes to eay-notch are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Requests name the app (`x-eay-app`), so eay-core can report usage per app.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

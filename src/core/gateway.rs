@@ -160,7 +160,10 @@ impl Gateway {
     /// Runs one task to completion. Tools that write wait for approval in the notch.
     pub fn ask(&self, prompt: &str) -> Result<String> {
         let model = std::env::var("EAY_NOTCH_MODEL").unwrap_or_else(|_| "auto".into());
-        let mut headers = vec![("x-eay-approval", "manual_for_writes".to_string())];
+        let mut headers = vec![
+            ("x-eay-app", "eay-notch".to_string()),
+            ("x-eay-approval", "manual_for_writes".to_string()),
+        ];
         if let Ok(project) = std::env::var("EAY_NOTCH_PROJECT") {
             headers.push(("x-eay-project", project));
         }
@@ -240,6 +243,7 @@ mod tests {
             request.contains("x-eay-approval: manual_for_writes"),
             "{request}"
         );
+        assert!(request.contains("x-eay-app: eay-notch"), "{request}");
     }
 
     #[test]
