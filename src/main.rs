@@ -1,4 +1,7 @@
-//! Agentic macOS Dynamic Island / Notch for `eay-core`.
+//! Agentic Dynamic Island / Notch for `eay-core`, on macOS and Windows.
+
+// No console window next to the notch.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
 mod core;
@@ -15,8 +18,8 @@ fn main() -> eayui_core::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::app::{Msg, Notch, Tab};
-    use super::core::gateway::{Approval, Event, Gateway};
+    use super::app::{Msg, Notch, Tab, TimerMsg};
+    use super::core::gateway::{Approval, Event, Gateway, Waiting};
     use eayui_core::element::NodeKind;
     use eayui_core::{AccessRole, EayApp, TestHarness};
 
@@ -49,12 +52,13 @@ mod tests {
     #[test]
     fn new_approval_opens_the_panel_with_the_full_call() {
         let mut app = Notch::new(Gateway::new(String::new()));
-        app.update(Msg::Connected("0.19.0".into(), vec![Approval {
+        let approval = Approval {
             id: "apr_1".into(),
             agent: Some("builder".into()),
             tool: "run_command".into(),
             arguments: serde_json::json!({ "command": "rm -r build" }),
-        }]));
+        };
+        app.update(Msg::Connected("0.19.0".into(), Waiting { approvals: vec![approval], ..Waiting::default() }));
         let ui = TestHarness::with_size(app, 660.0, 480.0);
         for label in ["Approve", "Deny"] {
             assert!(
@@ -74,10 +78,10 @@ mod tests {
         app.expanded = true;
         app.update(Msg::SelectTab(Tab::Timer));
         assert_eq!(app.tab, Tab::Timer);
-        app.update(Msg::TimerPreset(1));
+        app.update(Msg::Timer(TimerMsg::Preset(1)));
         assert_eq!(app.timer_left, 60);
         app.timer_running = true;
-        app.update(Msg::TimerTick);
+        app.update(Msg::Timer(TimerMsg::Tick));
         assert_eq!(app.timer_left, 59);
     }
 
@@ -87,7 +91,8 @@ mod tests {
         app.expanded = true;
         app.tab = Tab::Prefs;
         let ui = TestHarness::with_size(app, 660.0, 480.0);
-        assert!(ui.find_by_role_and_label(AccessRole::Switch, "Liquid Glass").is_some());
+        let glass = ui.find_by_role_and_label(AccessRole::Switch, "Liquid Glass");
+        assert_eq!(glass.is_some(), crate::platform::window::has_glass());
         assert!(ui.find_by_role_and_label(AccessRole::Button, "Preview animation").is_some());
         assert!(ui.find_by_role_and_label(AccessRole::Button, "Quit eay-notch").is_some());
         assert!(ui.arena().nodes.iter().any(

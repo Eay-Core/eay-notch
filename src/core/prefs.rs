@@ -83,6 +83,14 @@ pub struct Prefs {
     pub clipboard_history: bool,
     /// Start `eay-gateway` whenever none is running.
     pub start_gateway: bool,
+    /// Open the notch with a global shortcut.
+    pub shortcut: bool,
+    /// Leave only a thin handle while nothing is going on. For screens without a camera housing.
+    pub tuck_away: bool,
+    /// Saved agent that does the tasks. `None` lets the gateway choose a model.
+    pub agent: Option<String>,
+    /// Id of the project the tasks work on.
+    pub project: Option<String>,
 }
 
 impl Default for Prefs {
@@ -93,7 +101,8 @@ impl Default for Prefs {
             hover_to_expand: true,
             auto_collapse_on_leave: true,
             collapse_delay_ms: 350,
-            expand_delay_ms: 60,
+            // Windows apps have tabs and title bars under the notch, so passing by must not open it.
+            expand_delay_ms: if cfg!(windows) { 250 } else { 60 },
             show_clock: true,
             show_battery: true,
             corner_radius: 22.0,
@@ -104,6 +113,10 @@ impl Default for Prefs {
             border_glow: false,
             clipboard_history: true,
             start_gateway: false,
+            shortcut: false,
+            tuck_away: cfg!(windows),
+            agent: None,
+            project: None,
         }
     }
 }
@@ -121,8 +134,11 @@ impl Prefs {
     }
 
     fn path() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        Some(PathBuf::from(home).join(".config/eay-notch/prefs.json"))
+        // Tests must neither depend on the settings of whoever runs them, nor change them.
+        if cfg!(test) {
+            return None;
+        }
+        Some(std::env::home_dir()?.join(".config/eay-notch/prefs.json"))
     }
 
     pub fn load() -> Self {

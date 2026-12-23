@@ -20,11 +20,11 @@ impl Event {
         matches!(self.phase.as_str(), "completed" | "failed" | "cancelled")
     }
 
-    /// Phases after which the pending approval list differs.
-    fn changes_approvals(&self) -> bool {
+    /// Phases after which something else is waiting for a person.
+    fn changes_waiting(&self) -> bool {
         matches!(
             self.phase.as_str(),
-            "awaiting_approval" | "approved" | "denied"
+            "awaiting_approval" | "approved" | "denied" | "awaiting_answer" | "answered" | "question_timeout"
         )
     }
 }
@@ -37,6 +37,42 @@ pub struct Approval {
     pub tool: String,
     pub arguments: Value,
 }
+
+/// One thing an agent wants to know.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+pub struct Prompt {
+    pub question: String,
+    /// Empty for a free answer.
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub multi_select: bool,
+}
+
+/// An agent that waits for answers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+pub struct Question {
+    pub id: String,
+    pub agent: Option<String>,
+    pub questions: Vec<Prompt>,
+}
+
+/// Everything that waits for a person.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Waiting {
+    pub approvals: Vec<Approval>,
+    pub questions: Vec<Question>,
+}
+
+/// Who can do a task, and where.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Targets {
+    pub agents: Vec<String>,
+    /// Id and name.
+    pub projects: Vec<(String, String)>,
+}
+
+pub const ADMIN_TOKEN: &str = "EAY_GATEWAY_ADMIN_TOKEN";
 
 #[derive(Clone)]
 pub struct Gateway {
@@ -80,40 +116,38 @@ impl Gateway {
 
     fn get(&self, path: &str) -> Result<Response<Body>> {
         let mut req = self.http.get(format!("{}{path}", self.base));
-        if let Ok(token) = std::env::var("EAY_GATEWAY_ADMIN_TOKEN") {
+        if let Ok(token) = std::env::var(ADMIN_TOKEN) {
             req = req.header("x-admin-token", token);
         }
         check(req.call())
     }
 
-    fn post(&self, path: &str, headers: &[(&str, String)], body: &Value) -> Result<Value> {
-        let mut req = self.http.post(format!("{}{path}", self.base));
-        if let Ok(token) = std::env::var("EAY_GATEWAY_ADMIN_TOKEN") {
-            req = req.header("x-admin-token", token);
-        }
-        for (name, value) in headers {
-            req = req.header(*name, value);
-        }
-        check(req.send_json(body))?
-            .body_mut()
-            .read_json()
-            .map_err(|e| e.to_string())
+    pub(super) fn get_json(&self, path: &str) -> Result<Value> {
+        self.get(path)?.body_mut().read_json().map_err(|e| e.to_string())
     }
 
-    /// Follows the event stream until it drops. `on_event` also gets the approval list
-    /// when the event changed it. `on_connect` gets the gateway's version and the open approvals.
+    fn post(&self, path: &str, body: &Value) -> Result<()> {
+        let mut req = self.http.post(format!("{}{path}", self.base));
+        if let Ok(token) = std::env::var(ADMIN_TOKEN) {
+            req = req.header("x-admin-token", token);
+        }
+        check(req.send_json(body)).map(drop)
+    }
+
+    /// Follows the event stream until it drops. `on_event` also gets what waits for a
+    /// person when the event changed it. `on_connect` gets the gateway's version and the same.
     ///
     /// Asks for `/health` every minute as well. An open stream does not count as use, so
     /// `--idle-exit` would stop the gateway under us, and a gateway that is shutting down waits
     /// for the stream to close, so holding on to it blocks the next one from starting.
     pub fn follow(
         &self,
-        on_connect: impl FnOnce(String, Vec<Approval>),
-        mut on_event: impl FnMut(Event, Option<Vec<Approval>>),
+        on_connect: impl FnOnce(String, Waiting),
+        mut on_event: impl FnMut(Event, Option<Waiting>),
     ) -> Result<()> {
         let stream = self.get("/gateway/events")?;
-        let health: Value = self.get("/health")?.body_mut().read_json().map_err(|e| e.to_string())?;
-        on_connect(health["version"].as_str().unwrap_or("unknown").into(), self.approvals()?);
+        let health = self.get_json("/health")?;
+        on_connect(health["version"].as_str().unwrap_or("unknown").into(), self.waiting()?);
         let mut checked = Instant::now();
         for line in BufReader::new(stream.into_body().into_reader()).lines() {
             let line = line.map_err(|e| e.to_string())?;
@@ -125,55 +159,63 @@ impl Gateway {
             let Some(event) = parse_event(&line) else {
                 continue;
             };
-            let approvals = if event.changes_approvals() {
-                Some(self.approvals()?)
-            } else {
-                None
-            };
-            on_event(event, approvals);
+            let waiting = if event.changes_waiting() { Some(self.waiting()?) } else { None };
+            on_event(event, waiting);
         }
         Ok(())
     }
 
-    pub fn approvals(&self) -> Result<Vec<Approval>> {
-        #[derive(Deserialize)]
-        struct List {
-            approvals: Vec<Approval>,
-        }
-        let list: List = self
-            .get("/gateway/approvals")?
-            .body_mut()
-            .read_json()
-            .map_err(|e| e.to_string())?;
-        Ok(list.approvals)
+    pub fn waiting(&self) -> Result<Waiting> {
+        let mut approvals = self.get_json("/gateway/approvals")?;
+        let approvals = serde_json::from_value(approvals["approvals"].take()).map_err(|e| e.to_string())?;
+        // Older gateways have no questions, and one in an unknown form must not hide the rest.
+        let questions = self.get_json("/gateway/questions").map(|v| list(&v["questions"])).unwrap_or_default();
+        Ok(Waiting { approvals, questions })
     }
 
     pub fn decide(&self, id: &str, approve: bool) -> Result<()> {
-        self.post(
-            &format!("/gateway/approvals/{id}"),
-            &[],
-            &json!({ "approve": approve }),
-        )?;
-        Ok(())
+        self.post(&format!("/gateway/approvals/{id}"), &json!({ "approve": approve }))
     }
 
-    /// Runs one task to completion. Tools that write wait for approval in the notch.
-    pub fn ask(&self, prompt: &str) -> Result<String> {
-        let model = std::env::var("EAY_NOTCH_MODEL").unwrap_or_else(|_| "auto".into());
-        let mut headers = vec![
-            ("x-eay-app", "eay-notch".to_string()),
-            ("x-eay-approval", "manual_for_writes".to_string()),
-        ];
-        if let Ok(project) = std::env::var("EAY_NOTCH_PROJECT") {
-            headers.push(("x-eay-project", project));
-        }
-        let body = json!({ "model": model, "messages": [{ "role": "user", "content": prompt }] });
-        let reply = self.post("/v1/chat/completions", &headers, &body)?;
-        reply["choices"][0]["message"]["content"]
-            .as_str()
-            .map(String::from)
-            .ok_or_else(|| "The agent returned no text".into())
+    /// Sends the answers to a [`Question`], by question text.
+    pub fn answer(&self, id: &str, answers: &Value) -> Result<()> {
+        self.post(&format!("/gateway/questions/{id}"), &json!({ "answers": answers }))
     }
+
+    pub fn targets(&self) -> Result<Targets> {
+        #[derive(Deserialize)]
+        struct Agent {
+            name: String,
+            #[serde(default = "yes")]
+            enabled: bool,
+        }
+        fn yes() -> bool {
+            true
+        }
+        #[derive(Deserialize)]
+        struct Project {
+            id: String,
+            name: String,
+        }
+        let agents: Vec<Agent> = list(&self.get_json("/gateway/agents")?["agents"]);
+        let projects: Vec<Project> = list(&self.get_json("/gateway/projects")?["projects"]);
+        Ok(Targets {
+            agents: agents.into_iter().filter(|a| a.enabled).map(|a| a.name).collect(),
+            projects: projects.into_iter().map(|p| (p.id, p.name)).collect(),
+        })
+    }
+}
+
+/// The items of a JSON list that can be read.
+pub(super) fn list<T: serde::de::DeserializeOwned>(value: &Value) -> Vec<T> {
+    let items = value.as_array().into_iter().flatten();
+    items.filter_map(|item| T::deserialize(item).ok()).collect()
+}
+
+/// The gateway's own explanation, if `body` is an error.
+pub fn error_message(body: &Value) -> Option<String> {
+    let error = &body["error"];
+    error["message"].as_str().or(error.as_str()).map(String::from)
 }
 
 fn check(res: std::result::Result<Response<Body>, ureq::Error>) -> Result<Response<Body>> {
@@ -182,11 +224,7 @@ fn check(res: std::result::Result<Response<Body>, ureq::Error>) -> Result<Respon
         return Ok(res);
     }
     let body: Value = res.body_mut().read_json().unwrap_or_default();
-    let error = &body["error"];
-    Err(match error["message"].as_str().or(error.as_str()) {
-        Some(message) => message.into(),
-        None => format!("Gateway returned {}", res.status()),
-    })
+    Err(error_message(&body).unwrap_or_else(|| format!("Gateway returned {}", res.status())))
 }
 
 fn parse_event(line: &str) -> Option<Event> {
@@ -194,7 +232,7 @@ fn parse_event(line: &str) -> Option<Event> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -202,13 +240,13 @@ mod tests {
         let line = r#"data: {"id":"r1","parent_id":null,"agent":"builder","phase":"awaiting_approval","message":"m","target":null,"tool":"run_command","ts":1.5}"#;
         let event = parse_event(line).unwrap();
         assert_eq!(event.agent.as_deref(), Some("builder"));
-        assert!(event.changes_approvals() && !event.is_finished());
+        assert!(event.changes_waiting() && !event.is_finished());
         assert!(parse_event("event: awaiting_approval").is_none());
         assert!(parse_event(": keep-alive").is_none());
     }
 
     /// Answers one request and returns what the client sent.
-    fn serve(status: &str, body: &str) -> (Gateway, std::thread::JoinHandle<String>) {
+    pub fn serve(status: &str, body: &str) -> (Gateway, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -235,15 +273,12 @@ mod tests {
     }
 
     #[test]
-    fn ask_requires_approval_for_writes_and_returns_the_answer() {
-        let (gateway, server) = serve("200 OK", r#"{"choices":[{"message":{"content":"Done"}}]}"#);
-        assert_eq!(gateway.ask("ship it"), Ok("Done".into()));
-        let request = server.join().unwrap();
-        assert!(
-            request.contains("x-eay-approval: manual_for_writes"),
-            "{request}"
-        );
-        assert!(request.contains("x-eay-app: eay-notch"), "{request}");
+    fn a_question_in_an_unknown_form_does_not_hide_the_others() {
+        let ask = |options: Value| json!({ "id": "ask_1", "run_id": "r", "agent": null, "questions": [{ "question": "Which?", "options": options }] });
+        let found: Vec<Question> = list(&json!([ask(json!(["A", "B"])), ask(json!("A")), { "id": 3 }]));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].questions[0].options, ["A", "B"]);
+        assert!(!found[0].questions[0].multi_select);
     }
 
     #[test]

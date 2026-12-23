@@ -1,8 +1,8 @@
 [package]
 name = "eay-notch"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "Agentic macOS notch for eay-core, built with eayui"
+description = "Agentic notch for eay-core on macOS and Windows, built with eayui"
 license = "MIT"
 repository = "https://github.com/Eay-Core/eay-notch"
 
@@ -10,10 +10,47 @@ repository = "https://github.com/Eay-Core/eay-notch"
 # Pinned: AppHandle and WindowConfig are not in a crates.io release yet (0.21.0 lacks them).
 eayui-core = { git = "https://github.com/Eay-Core/eayui", rev = "a149a18f57e1c6cfb57217d0549841f71b2bbca1" }
 eayui-components = { git = "https://github.com/Eay-Core/eayui", rev = "a149a18f57e1c6cfb57217d0549841f71b2bbca1" }
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGlassEffectView", "NSGraphics", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSSharingService", "NSView", "NSWindow", "objc2-quartz-core", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
+# The version eayui re-exports key types from.
+winit = "0.30"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
+minisign-verify = "0.3"
+global-hotkey = "0.11"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGlassEffectView", "NSGraphics", "NSImageRep", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSSharingService", "NSView", "NSWindow", "NSWorkspace", "objc2-quartz-core", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
+
+# The versions eayui already uses, so nothing is built twice.
+[target.'cfg(windows)'.dependencies]
+arboard = "3.7"
+image = { version = "0.25", default-features = false, features = ["png"] }
+windows = { version = "0.58", features = [
+    "implement",
+    "ApplicationModel_DataTransfer",
+    "Foundation_Collections",
+    "Storage",
+    "Storage_Streams",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Memory",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Puts the icon into the .exe.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

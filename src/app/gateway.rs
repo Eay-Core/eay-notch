@@ -6,6 +6,7 @@ use crate::platform::{gateway, login};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum GatewayMsg {
     Start,
+    Install,
     Started(Result<(), String>),
     Update,
     Updated(Result<String, String>),
@@ -53,6 +54,11 @@ impl Notch {
                 self.service.busy = Some("Starting");
                 self.error = None;
                 self.run(|_| Msg::Gateway(GatewayMsg::Started(gateway::start())));
+            }
+            GatewayMsg::Install => {
+                self.service.busy = Some("Installing");
+                self.error = None;
+                self.run(|_| Msg::Gateway(GatewayMsg::Started(gateway::install())));
             }
             GatewayMsg::Started(result) => {
                 self.service.busy = None;
@@ -109,7 +115,7 @@ mod tests {
 
     #[test]
     fn offline_offers_to_start_or_install_the_gateway() {
-        for (installed, label) in [(true, "Start eay-gateway"), (false, "Copy install command")] {
+        for (installed, label) in [(true, "Start eay-gateway"), (false, "Install eay-gateway")] {
             let mut app = Notch::new(Gateway::new(String::new()));
             app.expanded = true;
             app.update(Msg::Disconnected("refused".into(), installed));
@@ -124,7 +130,7 @@ mod tests {
         let mut app = Notch::new(Gateway::new(String::new()));
         app.prefs.start_gateway = true;
         let lost = || Msg::Disconnected("refused".into(), true);
-        app.update(Msg::Connected("0.19.0".into(), Vec::new()));
+        app.update(Msg::Connected("0.19.0".into(), crate::core::gateway::Waiting::default()));
         app.update(lost());
         assert_eq!(app.service.busy, None, "another app may be restarting it");
         app.update(lost());

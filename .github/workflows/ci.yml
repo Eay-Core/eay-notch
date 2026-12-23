@@ -26,3 +26,35 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      # With the tests that need a clipboard or a GPU. Nobody else uses this machine.
+      - run: cargo test --locked -- --include-ignored
+      - run: cargo build --release --locked
+      # Starts the app, points at the island so that it opens, and keeps a picture of the screen.
+      - name: Open the notch
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          $app = Start-Process target/release/eay-notch.exe -PassThru
+          foreach ($step in 'closed', 'open') {
+            Start-Sleep 5
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $screen.Size)
+            $picture.Save("$PWD/target/shots/screen-$step.png")
+            [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ($screen.Width / 2), 1
+          }
+          if ($app.HasExited) { throw "eay-notch stopped with exit code $($app.ExitCode)" }
+          Stop-Process $app
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-pictures
+          path: target/shots

@@ -7,23 +7,36 @@ src/
 ├── main.rs            # Binary entrypoint + integration tests (<= 120 LOC)
 ├── app.rs             # Notch state, Tab, Msg, update()
 ├── app/
+│   ├── agents.rs      # AgentsMsg: runs, approvals, questions
+│   ├── ask.rs         # AskMsg: tasks, the answer as it is written, agent and project
+│   ├── gateway.rs     # GatewayMsg: install, start and update the gateway, open at login
 │   ├── island.rs      # Springs, glass, open/close on hover and file drag
-│   ├── gateway.rs     # GatewayMsg: start and update the gateway, open at login
-│   └── shelf.rs       # ShelfMsg: dropped files, clipboard history, AirDrop
+│   ├── prefs.rs       # PrefsMsg
+│   ├── shelf.rs       # ShelfMsg: dropped files, clipboard history, sharing
+│   ├── timer.rs       # TimerMsg
+│   └── usage.rs       # UsageMsg: range and data of the Usage tab, subscription limits
 ├── core/              # Pure domain, gateway HTTP/SSE client, persistent prefs
+│   ├── ask.rs         # One task: sends it, reads the answer stream, can hang up
+│   ├── brand.rs       # Name, logo and colour of a provider, from assets/providers
 │   ├── gateway.rs
+│   ├── limits.rs      # What is left of each subscription account
 │   ├── look.rs        # Glass presets, layout, material, darkness, tint, edge light
 │   ├── prefs.rs
 │   ├── shelf.rs       # Clip, Shelf, thumbnails
-│   └── theme.rs       # Colour themes, accents, translucent colour tokens
-├── platform/          # macOS AppKit windowing & shell integrations
-│   ├── window.rs      # Fixed click-through NSWindow, native Liquid Glass view, pointer area
-│   ├── tiles.rs       # One native glass view per block of the panel
-│   ├── pasteboard.rs  # Watches, reads and writes the clipboard (text, files, images)
-│   ├── airdrop.rs     # System AirDrop window
-│   ├── gateway.rs     # Finds, starts, restarts and updates eay-gateway
-│   ├── login.rs       # Open at login (SMAppService)
-│   └── system.rs      # Battery (pmset), pbcopy/pbpaste, notify, quick actions, keep awake
+│   ├── theme.rs       # Colour themes, accents, translucent colour tokens
+│   └── usage.rs       # Tokens and cost per day, provider, model and app
+├── platform/          # Operating system integration
+│   ├── mod.rs         # Sizes, shared types, picks macos/ or windows/
+│   ├── gateway.rs     # Finds, installs, starts, restarts and updates eay-gateway
+│   ├── hotkey.rs      # Global shortcut
+│   ├── macos/         # AppKit. windows/ has the same files with the same functions (Win32, WinRT)
+│   │   ├── window.rs      # Fixed window, its shape and pointer area. macOS: native Liquid Glass
+│   │   ├── tiles.rs       # One native glass view per block of the panel. Windows: nothing
+│   │   ├── pasteboard.rs  # Watches, reads and writes the clipboard (text, files, images)
+│   │   ├── share.rs       # AirDrop window, or the Windows share window
+│   │   ├── login.rs       # Open at login (SMAppService, or the Run registry key)
+│   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake
+│   └── windows/
 └── ui/                # Pure rendering functions reading `&Notch` snapshots
     ├── mod.rs         # Island surface, compact strip, header with tabs, panel
     ├── controls.rs    # Shared tile, card, pill, icon button, segments, field, group
@@ -32,7 +45,9 @@ src/
     ├── shelf.rs
     ├── timer.rs
     ├── tools.rs
-    └── prefs.rs
+    ├── usage.rs
+    ├── prefs.rs
+    └── shots.rs       # Test that draws the panel to target/shots
 ```
 
 ## Hard Rules
@@ -40,10 +55,11 @@ src/
 1. **LOC Limit:** Every `.rs` file must stay **<= 450 lines** (hard ceiling **600 lines**, matching `eayui`). Split any growing tab, coordinator, or integration into its own module before crossing the limit.
 2. **Layer Boundaries:**
    - `ui/` is **read-only view code**: never call `Command`, `ureq`, or `std::fs` inside `ui/`.
-   - `platform/` owns all AppKit (`objc2-*`) and OS subprocess calls.
-   - `core/` owns networking (`gateway.rs`) and persistence (`prefs.rs`); it must never import `ui/` or `platform/`.
+   - `platform/` owns all AppKit (`objc2-*`), Win32 (`windows`) and OS subprocess calls. No `cfg(windows)` or `cfg(target_os)` outside it, except for defaults in `core/prefs.rs` and the attribute in `main.rs`.
+   - `platform/macos` and `platform/windows` offer the same functions. Change both, and ask for a capability (`has_glass()`, `has_notch()`) instead of the system.
+   - `core/` owns networking (`gateway.rs`, `ask.rs`) and persistence (`prefs.rs`); it must never import `ui/` or `platform/`.
    - `app.rs` routes `Msg` and dispatches blocking work onto background threads with `eayui_core::spawn`.
-3. **Zero Blocking on UI Thread:** Run HTTP requests, `pmset`, `pbcopy`/`pbpaste`, file writes, and timers off the main thread and report results back via `Msg`.
+3. **Zero Blocking on UI Thread:** Run HTTP requests, `pmset`, clipboard access, file writes, and timers off the main thread and report results back via `Msg`.
 4. **Adding a New Feature Tab:**
    - Add one file `src/ui/<feature>.rs` exposing `pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId`.
    - Register the variant in `Tab` inside `src/app.rs` and match it in `src/ui/mod.rs`.
@@ -63,30 +79,52 @@ src/
 - Panel height follows the content. A tab returns its content at natural height and must not add its own scroll area.
 - `hide_from_dock` must run before the window exists, or the notch is missing over full-screen apps.
 
+## Provider Logos
+
+- `assets/providers/<provider id>.png`, 64 × 64. `build.rs` puts every file there into the app; the colour comes from the logo itself. Add an id to `known` in `core/brand.rs` only if its name or file differs.
+- A logo must be visible on a dark panel: give black marks a white background.
+
+## Subscription Limits
+
+- The gateway asks the providers' own usage pages for them. Load them only while the Usage tab is visible, and never poll in the background.
+- Never show the email address or label of an account: the notch is on screen during calls and recordings.
+
+## Windows
+
+- The window is opaque: wgpu offers no transparent surface for it. `window.rs` cuts it to the island with a window region, which also lets clicks through. Nothing outside `Shape` can show, so no shadows or glow.
+- No glass, so `Look` has no effect. Everything must be readable on the solid panel.
+- Start programs with `quiet_command`, or a console window flashes up.
+- The `.exe` is not signed yet.
+
 ## Gateway
 
-- One gateway per Mac, shared by every eay app: use the one that answers, otherwise start it with `--idle-exit 30`, and never stop it on quit. Only an update the user asked for may restart it, and never one that belongs to another app. The rules are in eay-core's `docs/configuration.md`, "Sharing one gateway between apps".
+- One gateway per computer, shared by every eay app: use the one that answers, otherwise start it with `--idle-exit 30`, and never stop it on quit. Only an update the user asked for may restart it, and never one that belongs to another app. The rules are in eay-core's `docs/configuration.md`, "Sharing one gateway between apps".
 - An open event stream does not count as use, and a stopping gateway waits for it to close. Keep the `/health` request in `Gateway::follow`: it keeps the gateway up while the notch uses it, and lets go when the gateway is stopping.
 
 ## Clipboard
 
 - History stays in memory. Never write it to disk, log it, or send it anywhere without a click.
 - Keep skipping the `org.nspasteboard` secret types; password managers rely on them.
-- Tests use `pasteboardWithUniqueName`, never the real clipboard.
+- Windows: skip `ExcludeClipboardContentFromMonitorProcessing` and the `CanIncludeInClipboardHistory` format in the same way.
+- Tests use `pasteboardWithUniqueName`, never the real clipboard. Windows has only one, so that test is ignored by default and runs in CI.
 
 ## Release
 
 1. Set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and add a `## [x.y.z]` section to `CHANGELOG.md`.
 2. Merge to `main`, then push the tag `vx.y.z`.
 
-`release.yml` runs CI and the signed, notarized build side by side, publishes the GitHub release, and updates the cask in `nannndev/homebrew-tap`. A tag with a hyphen (`v0.2.0-rc.1`) becomes a prerelease and leaves the cask alone. Run the workflow by hand to get a signed build without publishing.
+`release.yml` runs CI, the signed, notarized macOS build and the Windows build side by side, publishes the GitHub release, and updates the cask in `nannndev/homebrew-tap`. A tag with a hyphen (`v0.2.0-rc.1`) becomes a prerelease and leaves the cask alone. Run the workflow by hand to get a signed build without publishing.
 
 ## Verification
 
 Run before finishing any change:
 
 ```sh
-wc -l src/*.rs src/*/*.rs
+wc -l src/*.rs src/*/*.rs src/*/*/*.rs
 cargo test
+cargo clippy --all-targets -- -D warnings
+cargo test shots -- --ignored   # then look at target/shots
 cargo build --release
 ```
+
+From a Mac, `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` checks the Windows code without linking it. The Windows job in `ci.yml` runs it for real and keeps pictures of the panel and of the screen as the artifact `windows-pictures`.

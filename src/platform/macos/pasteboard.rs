@@ -61,6 +61,13 @@ pub fn copy(clip: &Clip) -> Result<(), String> {
     autoreleasepool(|_| write(&board(), clip))
 }
 
+/// The text on the clipboard.
+pub fn text() -> Option<String> {
+    let _guard = LOCK.lock().ok()?;
+    // SAFETY: immutable constant exported by AppKit.
+    autoreleasepool(|_| board().stringForType(unsafe { NSPasteboardTypeString }).map(|s| s.to_string()))
+}
+
 fn read(board: &NSPasteboard) -> Option<Clip> {
     let _guard = LOCK.lock().ok()?;
     let types = board.types()?;

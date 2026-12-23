@@ -2,7 +2,7 @@
 
 use super::{Msg, Notch, Tab};
 use crate::core::shelf::Clip;
-use crate::platform::{airdrop, pasteboard};
+use crate::platform::{pasteboard, share};
 use eayui_core::{FileDialogRequest, FileDialogResult, spawn};
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ pub enum ShelfMsg {
     RemoveFile(PathBuf),
     ClearFiles,
     CopyFiles,
-    AirDrop,
+    Share,
 }
 
 impl Notch {
@@ -86,8 +86,8 @@ impl Notch {
             ShelfMsg::RemoveFile(path) => self.shelf.files.retain(|f| *f != path),
             ShelfMsg::ClearFiles => self.shelf.files.clear(),
             ShelfMsg::CopyFiles => self.copy(Clip::Files(self.shelf.files.clone())),
-            ShelfMsg::AirDrop => match airdrop::send(&self.shelf.files) {
-                // Out of the way of the AirDrop window. The files stay, in case it is cancelled.
+            ShelfMsg::Share => match share::send(&self.shelf.files) {
+                // Out of the way of the system's window. The files stay, in case it is cancelled.
                 Ok(()) => self.set_expanded(false),
                 Err(e) => self.error = Some(e),
             },

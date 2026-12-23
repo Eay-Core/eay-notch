@@ -1,25 +1,9 @@
 //! Lightweight macOS system helpers for the notch Tools & Timer tabs.
 //! All shell calls are run off the UI thread.
 
-use std::io::Write;
-use std::process::{Child, Command, Stdio};
+use crate::platform::{BatteryInfo, QuickAction};
+use std::process::{Child, Command};
 use std::sync::Mutex;
-
-/// Compact battery snapshot parsed from `pmset -g batt`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct BatteryInfo {
-    pub percent: u8,
-    pub charging: bool,
-}
-
-/// Quick actions exposed in the Tools tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum QuickAction {
-    Screenshot,
-    OpenTerminal,
-    ToggleMute,
-    LockScreen,
-}
 
 /// Reads current battery percentage & charging status on macOS.
 pub fn read_battery() -> Option<BatteryInfo> {
@@ -46,33 +30,6 @@ fn parse_pmset(stdout: &str) -> Option<BatteryInfo> {
         return Some(BatteryInfo { percent, charging });
     }
     None
-}
-
-/// Copies UTF-8 text to the macOS clipboard using `pbcopy`.
-pub fn pbcopy(text: &str) -> Result<(), String> {
-    let mut child = Command::new("pbcopy")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("pbcopy failed".into())
-    }
-}
-
-/// Reads UTF-8 text from the macOS clipboard using `pbpaste`.
-pub fn pbpaste() -> Result<String, String> {
-    let out = Command::new("pbpaste").output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
-    } else {
-        Err("pbpaste failed".into())
-    }
 }
 
 /// Shows a native macOS notification banner.
@@ -139,20 +96,16 @@ pub fn set_awake(on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Formats `HH:MM` local wall-clock time without external dependencies.
-pub fn clock_hhmm() -> String {
-    let out = Command::new("date").arg("+%H:%M").output().ok();
-    if let Some(o) = out
-        && o.status.success()
-    {
-        return String::from_utf8_lossy(&o.stdout).trim().to_string();
-    }
-    "--:--".into()
+/// Local time as `HH:MM`, and how many minutes it is ahead of UTC.
+pub fn clock() -> (String, i32) {
+    let out = Command::new("date").arg("+%H:%M %z").output().ok().filter(|o| o.status.success());
+    out.and_then(|o| parse_clock(&String::from_utf8_lossy(&o.stdout))).unwrap_or(("--:--".into(), 0))
 }
 
-/// Formats seconds as `MM:SS`.
-pub fn format_timer(secs: u32) -> String {
-    format!("{:02}:{:02}", secs / 60, secs % 60)
+fn parse_clock(out: &str) -> Option<(String, i32)> {
+    let (time, zone) = out.trim().split_once(' ')?;
+    let hhmm: i32 = zone.parse().ok()?;
+    Some((time.into(), hhmm / 100 * 60 + hhmm % 100))
 }
 
 #[cfg(test)]
@@ -173,9 +126,9 @@ mod tests {
     }
 
     #[test]
-    fn formats_timer_mmss() {
-        assert_eq!(format_timer(1500), "25:00");
-        assert_eq!(format_timer(65), "01:05");
-        assert_eq!(format_timer(0), "00:00");
+    fn reads_the_clock_and_its_offset() {
+        assert_eq!(parse_clock("23:05 +0530\n"), Some(("23:05".into(), 330)));
+        assert_eq!(parse_clock("23:05 -0330\n"), Some(("23:05".into(), -210)));
+        assert_eq!(parse_clock(""), None);
     }
 }
