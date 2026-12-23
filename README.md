@@ -1,3 +1,5 @@
+<img src="assets/eay-notch.svg" width="128" alt="eay-notch icon: a small character hanging from the notch">
+
 # eay-notch
 
 An agentic macOS notch for [`eay-core`](https://github.com/Eay-Core/eay-core), built in Rust with [`eayui`](https://github.com/Eay-Core/eayui).

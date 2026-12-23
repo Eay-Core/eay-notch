@@ -1,4 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="eay-notch">
+  <!-- Drawn at rest: anything that ignores the CSS (the .icns, previews) shows a finished icon. -->
+  <style>
+    .body, .eyes, .eye, .mouth, .paw { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) {
+      .body { animation: bob 3.6s ease-in-out infinite; }
+      .eyes { animation: look 9s ease-in-out infinite; }
+      .eye { animation: blink 4.5s ease-in-out infinite; }
+      .mouth { animation: smile 9s ease-in-out infinite; }
+      .paw { animation: tap 9s ease-in-out infinite; }
+      .paw.right { animation-delay: .18s; }
+    }
+    @keyframes bob { 50% { transform: translateY(14px); } }
+    @keyframes look { 0%, 22%, 58%, 100% { transform: none; } 27%, 36% { transform: translateX(-34px); } 42%, 52% { transform: translate(34px, 8px); } }
+    @keyframes blink { 0%, 90%, 100% { transform: none; } 94%, 96% { transform: scaleY(.08); } }
+    @keyframes smile { 0%, 62%, 84%, 100% { transform: none; } 67%, 79% { transform: scale(1.35); } }
+    @keyframes tap { 0%, 64%, 70%, 76%, 100% { transform: none; } 67%, 73% { transform: translateY(-26px); } }
+  </style>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#8e8e93"/><stop offset=".5" stop-color="#48484a"/><stop offset="1" stop-color="#2c2c2e"/>
@@ -6,19 +23,21 @@
     <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/>
     </linearGradient>
-    <clipPath id="body"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
   </defs>
-  <g clip-path="url(#body)">
+  <g clip-path="url(#tile)">
     <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
-    <path d="M242 100H782V214a66 66 0 0 1-66 66H308a66 66 0 0 1-66-66Z" fill="#000"/>
+    <g class="body">
+      <path d="M232 40H792V452a140 140 0 0 1-140 140H372a140 140 0 0 1-140-140Z" fill="#000"/>
+      <g class="eyes" fill="#fff">
+        <rect class="eye" x="348" y="248" width="96" height="164" rx="48"/>
+        <rect class="eye" x="580" y="248" width="96" height="164" rx="48"/>
+      </g>
+      <path class="mouth" d="M470 462a44 34 0 0 0 84 0" fill="none" stroke="#fff" stroke-width="24" stroke-linecap="round"/>
+    </g>
   </g>
-  <circle cx="334" cy="192" r="26" fill="#fff"/>
-  <g fill="url(#glass)" stroke="#fff" stroke-opacity=".7" stroke-width="8">
-    <rect x="204" y="352" width="616" height="184" rx="92"/>
-    <rect x="204" y="588" width="184" height="184" rx="64"/>
-    <rect x="636" y="588" width="184" height="184" rx="64"/>
-  </g>
-  <rect x="420" y="588" width="184" height="184" rx="64" fill="#fff"/>
-  <circle cx="296" cy="444" r="52" fill="#fff"/>
+  <rect class="bar" x="204" y="640" width="616" height="164" rx="82" fill="url(#glass)" stroke="#fff" stroke-opacity=".7" stroke-width="8"/>
+  <rect class="paw left" x="296" y="574" width="104" height="132" rx="52"/>
+  <rect class="paw right" x="624" y="574" width="104" height="132" rx="52"/>
   <rect x="103" y="103" width="818" height="818" rx="183" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="6"/>
 </svg>
