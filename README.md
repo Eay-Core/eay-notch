@@ -1,4 +1,4 @@
-<img src="assets/eay-notch.svg" width="128" alt="eay-notch icon: a small character hanging from the notch">
+<img src="assets/eay-notch.svg" width="128" alt="eay-notch icon">
 
 # eay-notch
 
