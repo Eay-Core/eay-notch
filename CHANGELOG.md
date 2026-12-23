@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- The notch also finds an `eay-gateway` that another EAY app installed in `~/.eay-gateway/bin`.
 - Requests name the app (`x-eay-app`), so eay-core can report usage per app.
 
 ## [0.2.0] - 2026-12-23
