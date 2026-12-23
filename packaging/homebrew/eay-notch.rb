@@ -9,6 +9,7 @@ cask "eay-notch" do
   homepage "https://github.com/Eay-Core/eay-notch"
 
   depends_on arch: :arm64
+  depends_on formula: "nannndev/tap/eay-gateway"
   depends_on macos: :ventura
 
   app "eay-notch.app"
@@ -16,6 +17,4 @@ cask "eay-notch" do
   uninstall quit: "com.eaycorp.eay-notch"
 
   zap trash: "~/.config/eay-notch"
-
-  caveats "Agents need the gateway: brew install nannndev/tap/eay-gateway"
 end

@@ -8,6 +8,7 @@ src/
 ├── app.rs             # Notch state, Tab, Msg, update()
 ├── app/
 │   ├── island.rs      # Springs, glass, open/close on hover and file drag
+│   ├── gateway.rs     # GatewayMsg: start and update the gateway, open at login
 │   └── shelf.rs       # ShelfMsg: dropped files, clipboard history, AirDrop
 ├── core/              # Pure domain, gateway HTTP/SSE client, persistent prefs
 │   ├── gateway.rs
@@ -20,6 +21,8 @@ src/
 │   ├── tiles.rs       # One native glass view per block of the panel
 │   ├── pasteboard.rs  # Watches, reads and writes the clipboard (text, files, images)
 │   ├── airdrop.rs     # System AirDrop window
+│   ├── gateway.rs     # Finds, starts, restarts and updates eay-gateway
+│   ├── login.rs       # Open at login (SMAppService)
 │   └── system.rs      # Battery (pmset), pbcopy/pbpaste, notify, quick actions, keep awake
 └── ui/                # Pure rendering functions reading `&Notch` snapshots
     ├── mod.rs         # Island surface, compact strip, header with tabs, panel
@@ -59,6 +62,11 @@ src/
 - `theme.colors.canvas` must stay transparent black. Any other colour paints over the glass.
 - Panel height follows the content. A tab returns its content at natural height and must not add its own scroll area.
 - `hide_from_dock` must run before the window exists, or the notch is missing over full-screen apps.
+
+## Gateway
+
+- One gateway per Mac, shared by every eay app: use the one that answers, otherwise start it with `--idle-exit 30`, and never stop it on quit. Only an update the user asked for may restart it, and never one that belongs to another app. The rules are in eay-core's `docs/configuration.md`, "Sharing one gateway between apps".
+- An open event stream does not count as use, and a stopping gateway waits for it to close. Keep the `/health` request in `Gateway::follow`: it keeps the gateway up while the notch uses it, and lets go when the gateway is stopping.
 
 ## Clipboard
 

@@ -155,6 +155,8 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
         let line = note(arena, t, IconKind::Check, feedback, t.colors.text_secondary);
         notes.push(card(app, arena, t, line));
     }
+    // Settings is longer than the panel, so a message at its end would be out of sight.
+    let footer = if app.tab == Tab::Prefs { notes.pop() } else { footer };
     // Tiles line up with the bar above them. A shared sheet needs a margin instead.
     let (side, bottom) = if app.is_tiled() { (0.0, 0.0) } else { (18.0, 16.0) };
     let content = div()

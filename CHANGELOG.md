@@ -3,6 +3,20 @@
 All notable changes to eay-notch are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- When the notch is not connected, a button starts `eay-gateway`, or copies the install command if it is missing.
+- Settings can update `eay-gateway` through Homebrew and switch to the new version. It waits until no agent is running.
+- Settings can open the notch at login and start `eay-gateway` whenever none is running. Both are off by default.
+- Homebrew installs `eay-gateway` together with the notch.
+
+### Fixed
+
+- A gateway started with `--idle-exit` no longer stops while the notch is using it.
+- The notch lets go of a gateway that is shutting down. It used to keep it half open, so no other gateway could start.
+
 ## [0.1.0] - 2026-12-23
 
 First release.

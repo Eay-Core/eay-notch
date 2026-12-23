@@ -1,10 +1,10 @@
 //! Settings: grouped rows, one control per line.
 
-use crate::app::{Msg, Notch, ShelfMsg};
+use crate::app::{GatewayMsg, Msg, Notch, ShelfMsg};
 use crate::core::prefs::{AnimSpeed, AnimStyle};
 use crate::core::look::{EdgeLight, GlassLayout, GlassTint, Look, LookPreset, Material};
 use crate::core::theme::{AccentSwatch, ThemePreset};
-use crate::ui::controls::{card, group, pill, quiet, segments};
+use crate::ui::controls::{card, copy_install_command, group, pill, quiet, segments};
 use eayui_components::{ControlSize, Switch, ui};
 use eayui_core::{AccessRole, Accessible, EayTheme, NodeId, Rgba, UiArena, div};
 
@@ -61,12 +61,29 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     behavior.push(toggle(arena, t, "Show clock", p.show_clock, Msg::ToggleShowClock));
     behavior.push(toggle(arena, t, "Show battery", p.show_battery, Msg::ToggleShowBattery));
 
+    let s = &app.service;
+    let version = s.version.as_deref().unwrap_or("not connected");
+    let update = Msg::Gateway(GatewayMsg::Update);
+    let update = match s.busy {
+        Some(doing) => pill(doing, false, update).disabled(true),
+        // Switching versions restarts the gateway, which would cut off a running agent.
+        None if s.installed => pill("Update", false, update).disabled(!app.runs.is_empty()),
+        None => copy_install_command(false),
+    };
+    let update = update.build(arena, t);
+    let startup = vec![
+        toggle(arena, t, "Open at login", s.opens_at_login, Msg::Gateway(GatewayMsg::ToggleLogin)),
+        toggle(arena, t, "Start eay-gateway automatically", p.start_gateway, Msg::Gateway(GatewayMsg::ToggleAutoStart)),
+        row(arena, t, &format!("eay-gateway ({version})"), update),
+    ];
+
     let preview = pill("Preview animation", false, Msg::PreviewAnim).build(arena, t);
     let reset = quiet("Reset to defaults", Msg::ResetPrefs).build(arena, t);
     let glass = section(app, arena, t, "Glass", glass);
     let look = section(app, arena, t, "Appearance", look);
     let motion = section(app, arena, t, "Motion", motion);
     let behavior = section(app, arena, t, "Behavior", behavior);
+    let startup = section(app, arena, t, "Startup", startup);
     let quit = quiet("Quit eay-notch", Msg::Quit).build(arena, t);
     let footer = ui!(arena, t => Row(w_full, gap: 8.0, children: [preview, reset, quit]));
     let footer = card(app, arena, t, footer);
@@ -76,6 +93,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
             look,
             motion,
             behavior,
+            startup,
             footer,
         ])
     )

@@ -81,6 +81,8 @@ pub struct Prefs {
     pub look: Look,
     pub border_glow: bool,
     pub clipboard_history: bool,
+    /// Start `eay-gateway` whenever none is running.
+    pub start_gateway: bool,
 }
 
 impl Default for Prefs {
@@ -101,6 +103,7 @@ impl Default for Prefs {
             look: Look::default(),
             border_glow: false,
             clipboard_history: true,
+            start_gateway: false,
         }
     }
 }

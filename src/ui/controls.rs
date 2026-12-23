@@ -2,6 +2,7 @@
 
 use crate::app::{Msg, Notch};
 use crate::core::look::tile_key;
+use crate::platform::gateway::INSTALL_COMMAND;
 use eayui_components::{
     Button, ButtonVariant, ControlSize, Icon, IconKind, TextInput, TextInputStyle, ui,
 };
@@ -50,6 +51,12 @@ pub fn pill(label: &str, primary: bool, msg: Msg) -> Button<'_> {
         .size(ControlSize::Sm)
         .rounded_full(true)
         .on_click(msg)
+}
+
+/// For when `eay-gateway` is not on this Mac.
+pub fn copy_install_command(primary: bool) -> Button<'static> {
+    let copied = "Copied. Paste it in a terminal.".into();
+    pill("Copy install command", primary, Msg::CopyText(INSTALL_COMMAND.into(), copied))
 }
 
 /// Borderless button for secondary housekeeping.

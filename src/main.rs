@@ -49,7 +49,7 @@ mod tests {
     #[test]
     fn new_approval_opens_the_panel_with_the_full_call() {
         let mut app = Notch::new(Gateway::new(String::new()));
-        app.update(Msg::Connected(vec![Approval {
+        app.update(Msg::Connected("0.19.0".into(), vec![Approval {
             id: "apr_1".into(),
             agent: Some("builder".into()),
             tool: "run_command".into(),

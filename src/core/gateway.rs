@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
+use std::time::{Duration, Instant};
 use ureq::{Agent, Body, http::Response};
 
 /// Latest activity of one agent run, from `/gateway/events`.
@@ -65,6 +66,10 @@ impl Gateway {
         }
     }
 
+    pub fn port(&self) -> &str {
+        self.base.rsplit(':').next().unwrap_or_default()
+    }
+
     pub fn base_url(&self) -> &str {
         &self.base
     }
@@ -96,16 +101,27 @@ impl Gateway {
     }
 
     /// Follows the event stream until it drops. `on_event` also gets the approval list
-    /// when the event changed it.
+    /// when the event changed it. `on_connect` gets the gateway's version and the open approvals.
+    ///
+    /// Asks for `/health` every minute as well. An open stream does not count as use, so
+    /// `--idle-exit` would stop the gateway under us, and a gateway that is shutting down waits
+    /// for the stream to close, so holding on to it blocks the next one from starting.
     pub fn follow(
         &self,
-        on_connect: impl FnOnce(Vec<Approval>),
+        on_connect: impl FnOnce(String, Vec<Approval>),
         mut on_event: impl FnMut(Event, Option<Vec<Approval>>),
     ) -> Result<()> {
         let stream = self.get("/gateway/events")?;
-        on_connect(self.approvals()?);
+        let health: Value = self.get("/health")?.body_mut().read_json().map_err(|e| e.to_string())?;
+        on_connect(health["version"].as_str().unwrap_or("unknown").into(), self.approvals()?);
+        let mut checked = Instant::now();
         for line in BufReader::new(stream.into_body().into_reader()).lines() {
             let line = line.map_err(|e| e.to_string())?;
+            // The gateway sends a comment line at least every 15 seconds, so this comes around.
+            if checked.elapsed() > Duration::from_secs(60) {
+                self.get("/health")?;
+                checked = Instant::now();
+            }
             let Some(event) = parse_event(&line) else {
                 continue;
             };

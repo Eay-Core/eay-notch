@@ -1,8 +1,8 @@
 //! Agents tab: tool calls waiting for approval, live runs, and recent activity.
 
-use crate::app::{Msg, Notch, Tab};
+use crate::app::{GatewayMsg, Msg, Notch, Tab};
 use crate::core::gateway::{Approval, Event};
-use crate::ui::controls::{card, group, icon, pill};
+use crate::ui::controls::{card, copy_install_command, group, icon, pill};
 use eayui_components::{IconKind, LoadingDots, ui};
 use eayui_core::{EayTheme, NodeId, UiArena};
 
@@ -10,8 +10,13 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let mut items: Vec<NodeId> = Vec::new();
 
     if !app.connected {
-        let copy = Msg::CopyText("eay-gateway".into(), "Copied. Paste it in a terminal.".into());
-        let action = pill("Copy start command", false, copy).build(arena, t);
+        let start = Msg::Gateway(GatewayMsg::Start);
+        let action = match app.service.busy {
+            Some(doing) => pill(doing, true, start).disabled(true),
+            None if app.service.installed => pill("Start eay-gateway", true, start),
+            None => copy_install_command(true),
+        };
+        let action = action.build(arena, t);
         let reason = format!("{} ({})", app.offline, app.gateway.base_url());
         let body = empty(arena, t, "eay-gateway is not connected", &reason, action);
         items.push(card(app, arena, t, body));

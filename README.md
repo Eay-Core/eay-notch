@@ -21,10 +21,11 @@ Apple Silicon, macOS 13 or newer:
 
 ```sh
 brew install --cask nannndev/tap/eay-notch
-brew install nannndev/tap/eay-gateway
 ```
 
-Or download the zip from [Releases](https://github.com/Eay-Core/eay-notch/releases). The app is signed with a Developer ID and notarized by Apple.
+This also installs `eay-gateway`, which runs the agents. If the notch says it is not connected, open it and press **Start eay-gateway**, or turn on "Start eay-gateway automatically" in Settings. The same place updates the gateway and opens the notch at login. Every eay app on the Mac shares that one gateway; it stops by itself after 30 minutes without use.
+
+Or download the zip from [Releases](https://github.com/Eay-Core/eay-notch/releases) and install the gateway separately. The app is signed with a Developer ID and notarized by Apple.
 
 ## Run from source
 

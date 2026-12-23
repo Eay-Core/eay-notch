@@ -1,8 +1,10 @@
 //! Application state, messages, island motion, hover handling, and `EayApp` impl.
 
+mod gateway;
 mod island;
 mod shelf;
 
+pub use gateway::GatewayMsg;
 pub use shelf::ShelfMsg;
 
 use crate::core::gateway::{Approval, Event, Gateway};
@@ -10,6 +12,7 @@ use crate::core::prefs::{AnimSpeed, AnimStyle, Prefs};
 use crate::core::shelf::Shelf;
 use crate::core::look::Look;
 use crate::core::theme::{self, AccentSwatch, ThemePreset};
+use crate::platform::gateway::find as find_gateway;
 use crate::platform::pasteboard;
 use crate::platform::system::{self, BatteryInfo, QuickAction};
 use crate::platform::tiles::Tile;
@@ -90,8 +93,11 @@ pub enum Msg {
     ToggleBorderGlow,
     ResetPrefs,
     Quit,
-    Connected(Vec<Approval>),
-    Disconnected(String),
+    /// The gateway's version, and the calls that wait for approval.
+    Connected(String, Vec<Approval>),
+    /// Why, and whether `eay-gateway` is installed on this Mac.
+    Disconnected(String, bool),
+    Gateway(GatewayMsg),
     Event(Event),
     Approvals(Vec<Approval>),
     Decide(String, bool),
@@ -141,6 +147,7 @@ pub struct Notch {
     pub tab: Tab,
     pub connected: bool,
     pub offline: String,
+    pub service: gateway::Service,
     pub runs: Vec<Event>,
     pub recent_runs: Vec<Event>,
     pub approvals: Vec<Approval>,
@@ -184,6 +191,7 @@ impl Notch {
             tab: Tab::Agents,
             connected: false,
             offline: "connecting".into(),
+            service: gateway::Service::default(),
             runs: Vec::new(),
             recent_runs: Vec::new(),
             approvals: Vec::new(),
@@ -355,7 +363,7 @@ impl EayApp for Notch {
         let gateway = self.gateway.clone();
         spawn(move || loop {
             let result = gateway.follow(
-                |approvals| handle.dispatch(Msg::Connected(approvals)),
+                |version, approvals| handle.dispatch(Msg::Connected(version, approvals)),
                 |event, approvals| {
                     handle.dispatch(Msg::Event(event));
                     if let Some(approvals) = approvals {
@@ -364,7 +372,7 @@ impl EayApp for Notch {
                 },
             );
             let reason = result.err().unwrap_or_else(|| "the event stream ended".into());
-            handle.dispatch(Msg::Disconnected(reason));
+            handle.dispatch(Msg::Disconnected(reason, find_gateway().is_some()));
             std::thread::sleep(Duration::from_secs(3));
         });
     }
@@ -390,7 +398,7 @@ impl EayApp for Notch {
                 self.set_expanded(!self.expanded);
             },
             Msg::TogglePin => self.pinned = !self.pinned,
-            Msg::SelectTab(tab) => { self.tab = tab; self.feedback = None; }
+            Msg::SelectTab(tab) => { self.tab = tab; self.feedback = None; if tab == Tab::Prefs { self.check_service(); } }
             Msg::Hover(inside) => self.set_hovering(inside),
             Msg::HoverSettled(id) => if id == self.hover_gen { self.hover_settled(); },
             Msg::PreviewAnim => {
@@ -428,8 +436,9 @@ impl EayApp for Notch {
                 self.save_prefs();
                 self.feedback = Some("Preferences reset".into());
             }
-            Msg::Connected(approvals) => { self.connected = true; self.runs.clear(); self.set_approvals(approvals); }
-            Msg::Disconnected(reason) => { self.connected = false; self.offline = reason; self.runs.clear(); self.approvals.clear(); }
+            Msg::Connected(version, approvals) => { self.gateway_connected(version); self.runs.clear(); self.set_approvals(approvals); }
+            Msg::Disconnected(reason, installed) => { self.gateway_lost(reason, installed); self.runs.clear(); self.approvals.clear(); }
+            Msg::Gateway(msg) => self.update_gateway(msg),
             Msg::Event(event) => self.track(event),
             Msg::Approvals(approvals) => self.set_approvals(approvals),
             Msg::Decide(id, approve) => {
