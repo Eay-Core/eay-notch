@@ -5,11 +5,14 @@ mod ask;
 mod controls;
 mod prefs;
 mod shelf;
+#[cfg(test)]
+mod shots;
 mod timer;
 mod tools;
+mod usage;
 
 use crate::app::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, SCROLL_BODY, Tab};
-use crate::platform::window::{self, PANEL_WIDTH};
+use crate::platform::{PANEL_WIDTH, window};
 use controls::{card, dot, icon, icon_button, note};
 use eayui_components::{AnimateLoop, Easing, IconKind, LoopPreset, ui};
 use eayui_core::{
@@ -103,7 +106,7 @@ fn surface(app: &Notch, arena: &mut UiArena) -> NodeId {
 
 fn compact_strip(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId {
     let (label, color) = app.status();
-    let busy = !app.approvals.is_empty() || !app.runs.is_empty() || app.timer_running;
+    let busy = app.is_waiting() || !app.runs.is_empty() || app.timer_running;
     let light = dot(arena, color, 7.0);
     let light = AnimateLoop::new(light)
         .preset(LoopPreset::Pulse)
@@ -137,6 +140,7 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
         Tab::Timer => (timer::view(app, arena, t), None),
         Tab::Tools => (tools::view(app, arena, t), None),
         Tab::Prefs => (prefs::view(app, arena, t), None),
+        Tab::Usage => (usage::view(app, arena, t), None),
     };
     let key = app.tab.key();
 
@@ -213,8 +217,8 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
 /// Tabs on the left of the hardware notch, status and settings on the right.
 fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let tabs = [
-        (Tab::Agents, IconKind::Bot, "Agents", !app.approvals.is_empty() || !app.runs.is_empty()),
-        (Tab::Ask, IconKind::MessageCircle, "Ask", app.asking),
+        (Tab::Agents, IconKind::Bot, "Agents", app.is_waiting() || !app.runs.is_empty()),
+        (Tab::Ask, IconKind::MessageCircle, "Ask", app.ask.running.is_some()),
         (Tab::Shelf, IconKind::Inbox, "Shelf", !app.shelf.files.is_empty()),
         (Tab::Timer, IconKind::Timer, "Timer", app.timer_running),
         (Tab::Tools, IconKind::Wrench, "Tools", app.awake),
@@ -242,6 +246,8 @@ fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
             ])
         ));
     }
+    // Not with the other tabs: a sixth one would reach under the hardware notch.
+    right.push(tab_button(app, arena, t, Tab::Usage, IconKind::ChartColumn, "Usage", false));
     let pin_label = if app.pinned { "Let the panel close" } else { "Keep the panel open" };
     right.push(header_button(arena, t, IconKind::Pin, pin_label, app.pinned, Msg::TogglePin));
     let settings = Msg::SelectTab(Tab::Prefs);
@@ -322,13 +328,14 @@ mod tests {
     use crate::core::gateway::Gateway;
     use crate::core::look::{GlassLayout, tile_radius};
     use crate::core::shelf::Clip;
+    use crate::platform::{CANVAS, share};
     use eayui_core::{DroppedFile, EayApp, TestHarness};
 
     fn open_on(tab: Tab) -> TestHarness<Notch> {
         let mut app = Notch::new(Gateway::new(String::new()));
         app.expanded = true;
         app.tab = tab;
-        let (w, h) = window::canvas();
+        let (w, h) = CANVAS;
         let mut ui = TestHarness::with_size(app, w, h);
         for _ in 0..60 {
             ui.advance(1.0 / 30.0);
@@ -338,18 +345,22 @@ mod tests {
 
     #[test]
     fn tabs_never_reach_under_the_hardware_notch() {
-        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Prefs] {
+        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Prefs] {
             let ui = open_on(tab);
             let last = ui.find_by_role_and_label(AccessRole::Tab, "Tools").unwrap();
             let b = ui.node_bounds(last).unwrap();
-            let notch_left = (window::canvas().0 - window::notch().0) / 2.0;
+            let notch_left = (CANVAS.0 - window::notch_width()) / 2.0;
             assert!(b.x + b.width <= notch_left, "{tab:?}: {} > {notch_left}", b.x + b.width);
+            let usage = ui.find_by_role_and_label(AccessRole::Tab, "Usage").unwrap();
+            let x = ui.node_bounds(usage).unwrap().x;
+            // With a battery in front of it.
+            assert!(x - 70.0 >= CANVAS.0 - notch_left, "{tab:?}: {x}");
         }
     }
 
     #[test]
     fn tiles_layout_gives_every_tab_glass_to_sit_on() {
-        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Prefs] {
+        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Prefs] {
             let mut ui = open_on(tab);
             let tiles = |ui: &TestHarness<Notch>| {
                 ui.arena().pointer.tracked_rects.keys().filter(|k| tile_radius(**k).is_some()).count()
@@ -367,7 +378,7 @@ mod tests {
         ui.app_mut().on_file_drop(DroppedFile::from_path_raw("/tmp/plan.pdf".into()), (0.0, 0.0));
         ui.app_mut().update(Msg::Shelf(ShelfMsg::Clipped(Clip::Text("\n  hello\nworld".into()))));
         ui.render();
-        for label in ["AirDrop", "Remove plan.pdf", "Copy hello"] {
+        for label in [share::LABEL, "Remove plan.pdf", "Copy hello"] {
             assert!(ui.find_by_role_and_label(AccessRole::Button, label).is_some(), "{label}");
         }
         assert!(ui.click("Remove plan.pdf"));

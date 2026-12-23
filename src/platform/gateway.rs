@@ -1,23 +1,80 @@
-//! Starts, restarts and updates the `eay-gateway` every eay app on this Mac shares.
+//! Starts, restarts and updates the `eay-gateway` every eay app on this computer shares.
 //! Everything here blocks; call it off the UI thread.
 
-use std::os::unix::process::CommandExt;
+use minisign_verify::{PublicKey, Signature};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-pub const INSTALL_COMMAND: &str = "brew install nannndev/tap/eay-gateway";
 const FORMULA: &str = "nannndev/tap/eay-gateway";
+const BINARY: &str = if cfg!(windows) { "eay-gateway.exe" } else { "eay-gateway" };
+const RELEASE: &str = "https://github.com/Eay-Core/eay-core/releases/latest/download";
+/// `crates/eay-gateway/release-key.pub` in eay-core.
+const RELEASE_KEY: &str = "RWRAoxzEO1JqgJDey3D2yXuKIwrvPMzlHSQzIDwUKMQtCBs0OhQDbxnj";
 
 /// The installed `eay-gateway`. An app opened from Finder has a bare PATH, so Homebrew's folders
-/// are looked at too, and then the folder where other eay apps install it.
+/// are looked at too, and then the folder every eay app installs it to.
 pub fn find() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    find_in(std::env::split_paths(&path).chain(["/opt/homebrew/bin".into(), "/usr/local/bin".into()]), std::env::home_dir())
+    let brew: &[&str] = if cfg!(windows) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin"] };
+    find_in(std::env::split_paths(&path).chain(brew.iter().map(PathBuf::from)), std::env::home_dir())
 }
 
 fn find_in(dirs: impl Iterator<Item = PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
-    dirs.chain(home.map(|h| h.join(".eay-gateway/bin"))).map(|dir| dir.join("eay-gateway")).find(|bin| bin.is_file())
+    dirs.chain(home.map(|h| shared_dir(&h))).map(|dir| dir.join(BINARY)).find(|bin| bin.is_file())
+}
+
+fn shared_dir(home: &Path) -> PathBuf {
+    home.join(".eay-gateway").join("bin")
+}
+
+/// Downloads the latest release to the folder every eay app looks in, then starts it.
+pub fn install() -> Result<(), String> {
+    let dir = shared_dir(&std::env::home_dir().ok_or("Your home folder is unknown")?);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot write to {}: {e}", dir.display()))?;
+    let arch = std::env::consts::ARCH;
+    let asset = if cfg!(windows) { format!("eay-gateway-{arch}-pc-windows-msvc.exe") } else { format!("eay-gateway-{arch}-apple-darwin") };
+
+    let signature = download(&format!("{asset}.minisig"))
+        .map_err(|e| format!("Could not get the signature of eay-gateway, so nothing was installed. {e}"))?;
+    let binary = download(&asset)?;
+    verify(&binary, &String::from_utf8_lossy(&signature), RELEASE_KEY)?;
+
+    // Under another name until it is complete, so no app ever finds half a gateway.
+    let part = dir.join(format!(".{}-{BINARY}", std::process::id()));
+    let placed = place(&part, &binary, &dir.join(BINARY));
+    if placed.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    placed?;
+    start()
+}
+
+fn place(part: &Path, binary: &[u8], target: &Path) -> Result<(), String> {
+    std::fs::write(part, binary).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    std::fs::set_permissions(part, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
+    run(part, &["--version"])?;
+    std::fs::rename(part, target).map_err(|e| e.to_string())
+}
+
+/// The signature covers every byte, so there is nothing left for a checksum to find.
+fn verify(binary: &[u8], signature: &str, key: &str) -> Result<(), String> {
+    let key = PublicKey::from_base64(key).map_err(|e| e.to_string())?;
+    Signature::decode(signature)
+        .and_then(|s| key.verify(binary, &s, false))
+        .map_err(|_| "The download is not signed by eay-core, so nothing was installed.".into())
+}
+
+/// Uses the `curl` that comes with macOS and Windows, because this app has no TLS of its own.
+fn download(asset: &str) -> Result<Vec<u8>, String> {
+    let curl = if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        Path::new(&root).join("System32").join("curl.exe")
+    } else {
+        "/usr/bin/curl".into()
+    };
+    output(&curl, &["-fsSL", "--proto", "=https", "--connect-timeout", "15", &format!("{RELEASE}/{asset}")])
 }
 
 /// Starts the gateway. It outlives the notch and stops by itself after 30 minutes without
@@ -25,12 +82,14 @@ fn find_in(dirs: impl Iterator<Item = PathBuf>, home: Option<PathBuf>) -> Option
 /// between connection attempts.
 pub fn start() -> Result<(), String> {
     let bin = find().ok_or("eay-gateway is not installed")?;
-    let mut child = Command::new(bin)
+    let mut command = quiet_command(&bin);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
         .args(["--idle-exit", "30"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn()
         .map_err(|e| e.to_string())?;
     for _ in 0..40 {
@@ -46,13 +105,14 @@ pub fn start() -> Result<(), String> {
     Ok(())
 }
 
-/// Installs the newest version and switches to it. `running` is the version that answers on
+/// Installs the newest version and switches to it. A gateway that did not come from Homebrew does
+/// that itself, and restarts once no agent is working. `running` is the version that answers on
 /// `port` now. Returns what to tell the user.
 pub fn update(running: Option<String>, port: &str) -> Result<String, String> {
     let bin = find().ok_or("eay-gateway is not installed")?;
     let brew = bin.with_file_name("brew");
     if !brew.is_file() {
-        return Err(format!("{} did not come from Homebrew. Update it the way you installed it.", bin.display()));
+        return Ok(run(&bin, &["update"])?.trim().into());
     }
     run(&brew, &["update"])?;
     run(&brew, &["upgrade", FORMULA])?;
@@ -106,10 +166,26 @@ fn stop(pid: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Without the console window that Windows would open for it.
+fn quiet_command(program: &Path) -> Command {
+    #[cfg_attr(unix, allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    command
+}
+
 fn run(program: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(program).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    output(program, args).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+fn output(program: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = quiet_command(program).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     if out.status.success() {
-        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
+        return Ok(out.stdout);
     }
     let err = String::from_utf8_lossy(&out.stderr);
     let reason = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it gave no reason");
@@ -126,11 +202,11 @@ mod tests {
         let (brew, shared) = (home.join("brew"), home.join(".eay-gateway/bin"));
         for dir in [&brew, &shared] {
             std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("eay-gateway"), "").unwrap();
+            std::fs::write(dir.join(BINARY), "").unwrap();
         }
         let find = |dirs: &[&PathBuf]| find_in(dirs.iter().map(|d| (*d).clone()), Some(home.clone()));
-        assert_eq!(find(&[&brew]), Some(brew.join("eay-gateway")));
-        assert_eq!(find(&[]), Some(shared.join("eay-gateway")));
+        assert_eq!(find(&[&brew]), Some(brew.join(BINARY)));
+        assert_eq!(find(&[]), Some(shared.join(BINARY)));
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -150,5 +226,19 @@ mod tests {
         assert!(is_loaded(r#"[{"name":"eay-gateway","running":true,"loaded":true}]"#));
         assert!(!is_loaded(r#"[{"name":"eay-gateway","running":false,"loaded":false}]"#));
         assert!(!is_loaded(""));
+    }
+
+    #[test]
+    fn only_a_download_signed_with_the_release_key_is_accepted() {
+        // The example from the minisign documentation.
+        let key = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+        let signature = "untrusted comment: signature from minisign secret key
+RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=
+trusted comment: timestamp:1556193335\tfile:test
+y/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==";
+        assert_eq!(verify(b"test", signature, key), Ok(()));
+        assert!(verify(b"tesT", signature, key).is_err());
+        assert!(verify(b"test", signature, RELEASE_KEY).is_err());
+        assert!(verify(b"test", "", key).is_err());
     }
 }

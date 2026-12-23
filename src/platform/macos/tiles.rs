@@ -1,19 +1,12 @@
 //! Separate pieces of Liquid Glass behind the blocks of the panel. Main thread only.
 
-use super::window::{self, Glass};
+use super::window;
+use crate::platform::{Glass, Tile};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSGlassEffectView, NSView, NSWindowOrderingMode};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use std::cell::{Cell, RefCell};
-
-/// A rounded rectangle and the area it may show in, both `x, y, w, h` from the window's top left.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Tile {
-    pub rect: [f32; 4],
-    pub clip: [f32; 4],
-    pub radius: f32,
-}
 
 struct Pane {
     /// Cuts the glass off where the content scrolls out of view.

@@ -1,28 +1,37 @@
 //! Application state, messages, island motion, hover handling, and `EayApp` impl.
 
+mod agents;
+mod ask;
 mod gateway;
 mod island;
+mod prefs;
 mod shelf;
+mod timer;
+mod usage;
 
+pub use agents::{AgentsMsg, Reply};
+pub use ask::{AskMsg, Picker};
 pub use gateway::GatewayMsg;
+pub use prefs::PrefsMsg;
 pub use shelf::ShelfMsg;
+pub use timer::TimerMsg;
+pub use usage::UsageMsg;
 
-use crate::core::gateway::{Approval, Event, Gateway};
-use crate::core::prefs::{AnimSpeed, AnimStyle, Prefs};
-use crate::core::shelf::Shelf;
-use crate::core::look::Look;
-use crate::core::theme::{self, AccentSwatch, ThemePreset};
+use crate::core::gateway::{Approval, Event, Gateway, Question, Waiting};
+use crate::core::prefs::Prefs;
+use crate::core::shelf::{Clip, Shelf};
+use crate::core::theme;
 use crate::platform::gateway::find as find_gateway;
-use crate::platform::pasteboard;
-use crate::platform::system::{self, BatteryInfo, QuickAction};
-use crate::platform::tiles::Tile;
-use crate::platform::window::{self, Shape};
+use crate::platform::{self, BatteryInfo, QuickAction, Shape, Tile, hotkey, pasteboard, system, window};
 use crate::ui;
 use eayui_core::{AppHandle, DroppedFile, EayApp, EayTheme, Message, NodeId, Rgba, ScrollId, UiArena, WindowConfig, spawn};
 use std::time::{Duration, Instant};
+use winit::keyboard::{ModifiersState, NamedKey};
 
 pub const FIELD_TASK: u64 = 1;
 pub const FIELD_NOTE: u64 = 2;
+/// Own words for a prompt of the open question: this plus the number of the prompt.
+pub const FIELD_ANSWER: u64 = 100;
 
 /// Scroll area of a tab: this plus [`Tab::key`].
 pub const SCROLL_BODY: ScrollId = 1;
@@ -45,6 +54,7 @@ pub enum Tab {
     Timer,
     Tools,
     Prefs,
+    Usage,
 }
 
 impl Tab {
@@ -56,14 +66,9 @@ impl Tab {
             Tab::Tools => 4,
             Tab::Prefs => 5,
             Tab::Shelf => 6,
+            Tab::Usage => 7,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AskEntry {
-    pub prompt: String,
-    pub answer: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -78,44 +83,22 @@ pub enum Msg {
     HoverSettled(u64),
     PreviewAnim,
     PreviewReopen,
-    SetAnimStyle(AnimStyle),
-    SetAnimSpeed(AnimSpeed),
-    SetCornerRadius(u16),
-    ToggleHoverExpand,
-    ToggleAutoCollapse,
-    SetCollapseDelay(u64),
-    ToggleShowClock,
-    ToggleShowBattery,
-    SetThemePreset(ThemePreset),
-    SetAccent(AccentSwatch),
-    ToggleLiquidGlass,
-    SetLook(Look),
-    ToggleBorderGlow,
-    ResetPrefs,
+    Prefs(PrefsMsg),
     Quit,
-    /// The gateway's version, and the calls that wait for approval.
-    Connected(String, Vec<Approval>),
-    /// Why, and whether `eay-gateway` is installed on this Mac.
+    /// The gateway's version, and what waits for a person.
+    Connected(String, Waiting),
+    /// Why, and whether `eay-gateway` is installed on this computer.
     Disconnected(String, bool),
     Gateway(GatewayMsg),
-    Event(Event),
-    Approvals(Vec<Approval>),
-    Decide(String, bool),
-    ApproveAll,
+    Agents(AgentsMsg),
+    Ask(AskMsg),
+    Usage(UsageMsg),
     Failed(String),
-    Ask,
-    AskPreset(String),
-    Answered(String, Result<String, String>),
-    ClearAskHistory,
     CopyText(String, String),
     PasteToNote,
-    Pasted(Result<String, String>),
+    Pasted(Option<String>),
     ClearNote,
-    TimerPreset(u32),
-    TimerAddMinutes(u32),
-    TimerToggle,
-    TimerReset,
-    TimerTick,
+    Timer(TimerMsg),
     SystemSnapshot(Option<BatteryInfo>, String),
     RunAction(QuickAction),
     ToggleAwake,
@@ -151,9 +134,13 @@ pub struct Notch {
     pub runs: Vec<Event>,
     pub recent_runs: Vec<Event>,
     pub approvals: Vec<Approval>,
-    pub draft: String,
-    pub asking: bool,
-    pub ask_history: Vec<AskEntry>,
+    pub questions: Vec<Question>,
+    /// Answers so far to the first of `questions`, one for each of its prompts.
+    pub replies: Vec<Reply>,
+    pub usage: usage::UsageTab,
+    pub ask: ask::Ask,
+    /// Opened with the shortcut, so the app before gets the keyboard back.
+    summoned: bool,
     pub error: Option<String>,
     pub feedback: Option<String>,
     pub timer_total: u32,
@@ -166,7 +153,7 @@ pub struct Notch {
     files_over: bool,
     /// Glass tiles as last placed, to notice when they still move.
     tiles: Vec<Tile>,
-    /// Keeping the Mac from sleeping.
+    /// Keeping the computer from sleeping.
     pub awake: bool,
 }
 
@@ -195,9 +182,11 @@ impl Notch {
             runs: Vec::new(),
             recent_runs: Vec::new(),
             approvals: Vec::new(),
-            draft: String::new(),
-            asking: false,
-            ask_history: Vec::new(),
+            questions: Vec::new(),
+            replies: Vec::new(),
+            usage: usage::UsageTab::default(),
+            ask: ask::Ask::default(),
+            summoned: false,
             error: None,
             feedback: None,
             timer_total: 25 * 60,
@@ -218,10 +207,12 @@ impl Notch {
         const GREEN: Rgba = Rgba::rgba8(48, 209, 88, 255);
         if !self.approvals.is_empty() {
             ("Approve".into(), Rgba::rgba8(255, 159, 10, 255))
+        } else if !self.questions.is_empty() {
+            ("Question".into(), Rgba::rgba8(255, 159, 10, 255))
         } else if !self.runs.is_empty() {
             (format!("{} running", self.runs.len()), Rgba::rgba8(10, 132, 255, 255))
         } else if self.timer_running {
-            (system::format_timer(self.timer_left), GREEN)
+            (platform::format_timer(self.timer_left), GREEN)
         } else if !self.connected {
             ("Offline".into(), Rgba::rgba8(142, 142, 147, 255))
         } else {
@@ -229,52 +220,11 @@ impl Notch {
         }
     }
 
-    fn rebuild_theme(&mut self) {
-        self.theme = theme::build_theme(
-            self.prefs.theme_preset,
-            self.prefs.accent,
-        );
-        self.sync_glass();
-    }
-
-    fn save_prefs(&self) {
-        let p = self.prefs.clone();
-        spawn(move || p.save());
-    }
-
     fn refresh_system(&self) {
         if let Some(handle) = self.handle.clone() {
             spawn(move || {
-                handle.dispatch(Msg::SystemSnapshot(system::read_battery(), system::clock_hhmm()));
+                handle.dispatch(Msg::SystemSnapshot(system::read_battery(), system::clock().0));
             });
-        }
-    }
-
-    fn set_approvals(&mut self, approvals: Vec<Approval>) {
-        let has_new = approvals.iter().any(|a| !self.approvals.contains(a));
-        self.approvals = approvals;
-        if has_new {
-            self.tab = Tab::Agents;
-            self.set_expanded(true);
-        }
-    }
-
-    pub fn track(&mut self, event: Event) {
-        let known = self.runs.iter().position(|r| r.id == event.id);
-        match (known, event.is_finished()) {
-            (Some(i), true) => {
-                self.runs.remove(i);
-                self.recent_runs.insert(0, event);
-                self.recent_runs.truncate(5);
-            }
-            (Some(i), false) => self.runs[i] = event,
-            (None, false) => self.runs.push(event),
-            (None, true) => {
-                if !self.recent_runs.iter().any(|r| r.id == event.id) {
-                    self.recent_runs.insert(0, event);
-                    self.recent_runs.truncate(5);
-                }
-            }
         }
     }
 
@@ -285,26 +235,23 @@ impl Notch {
         }
     }
 
-    fn ask_prompt(&mut self, prompt: String) {
-        let prompt = prompt.trim().to_string();
-        if prompt.is_empty() || self.asking {
-            return;
-        }
-        self.draft.clear();
-        self.asking = true;
-        self.error = None;
+    fn open_tab(&mut self, tab: Tab) {
+        self.tab = tab;
         self.feedback = None;
-        self.tab = Tab::Ask;
-        let sent = prompt.clone();
-        self.run(move |g| Msg::Answered(sent, g.ask(&prompt)));
+        self.ask.picker = None;
+        match tab {
+            Tab::Prefs => self.check_service(),
+            Tab::Ask => self.load_targets(),
+            Tab::Usage => self.refresh_usage(),
+            _ => {}
+        }
     }
 
-    fn spawn_timer_loop(&self) {
-        if let Some(handle) = self.handle.clone() {
-            spawn(move || {
-                std::thread::sleep(Duration::from_secs(1));
-                handle.dispatch(Msg::TimerTick);
-            });
+    /// Closes the panel from the keyboard.
+    fn dismiss(&mut self) {
+        self.set_expanded(false);
+        if std::mem::take(&mut self.summoned) {
+            window::give_back_focus();
         }
     }
 }
@@ -319,7 +266,7 @@ impl EayApp for Notch {
     fn window(&self) -> WindowConfig {
         // eayui asks for this right before it creates the window, after winit set up the app.
         window::hide_from_dock();
-        let (w, h) = window::canvas();
+        let (w, h) = platform::CANVAS;
         WindowConfig::new()
             .size(w.into(), h.into())
             .decorations(false)
@@ -340,11 +287,17 @@ impl EayApp for Notch {
         let clip_handle = handle.clone();
         spawn(move || pasteboard::watch(|clip| clip_handle.dispatch(Msg::Shelf(ShelfMsg::Clipped(clip)))));
 
+        let summon_handle = handle.clone();
+        hotkey::listen(move || summon_handle.dispatch(Msg::Ask(AskMsg::Summon)));
+
         let hover_handle = handle.clone();
         spawn(move || {
             let mut inside = false;
-            loop {
+            for tick in 0_u64.. {
                 std::thread::sleep(Duration::from_millis(30));
+                if tick % 32 == 0 {
+                    window::keep_in_place();
+                }
                 // A wider edge on the way out, so the border does not flicker.
                 let now = window::is_mouse_inside(if inside { 10.0 } else { 2.0 });
                 if now != inside {
@@ -357,17 +310,17 @@ impl EayApp for Notch {
         let sys_handle = handle.clone();
         spawn(move || loop {
             std::thread::sleep(Duration::from_secs(30));
-            sys_handle.dispatch(Msg::SystemSnapshot(system::read_battery(), system::clock_hhmm()));
+            sys_handle.dispatch(Msg::SystemSnapshot(system::read_battery(), system::clock().0));
         });
 
         let gateway = self.gateway.clone();
         spawn(move || loop {
             let result = gateway.follow(
-                |version, approvals| handle.dispatch(Msg::Connected(version, approvals)),
-                |event, approvals| {
-                    handle.dispatch(Msg::Event(event));
-                    if let Some(approvals) = approvals {
-                        handle.dispatch(Msg::Approvals(approvals));
+                |version, waiting| handle.dispatch(Msg::Connected(version, waiting)),
+                |event, waiting| {
+                    handle.dispatch(Msg::Agents(AgentsMsg::Event(event)));
+                    if let Some(waiting) = waiting {
+                        handle.dispatch(Msg::Agents(AgentsMsg::Waiting(waiting)));
                     }
                 },
             );
@@ -382,6 +335,7 @@ impl EayApp for Notch {
         self.follow_file_drag(arena.files_hovering);
         self.step_island(arena);
         self.step_tiles(arena);
+        self.step_focus(arena);
         if std::mem::take(&mut self.remeasure)
             && let Some(handle) = &self.handle
         {
@@ -392,13 +346,13 @@ impl EayApp for Notch {
     fn update(&mut self, msg: Msg) {
         self.remeasure = true;
         match msg {
-            Msg::Attach => { window::attach(); self.sync_glass(); }
+            Msg::Attach => { window::attach(); self.sync_glass(); self.sync_shortcut(); }
             // Hovering already opened it, so the click that follows must not close it again.
             Msg::Toggle => if !self.expanded || self.opened_at.elapsed() > Duration::from_millis(600) {
                 self.set_expanded(!self.expanded);
             },
             Msg::TogglePin => self.pinned = !self.pinned,
-            Msg::SelectTab(tab) => { self.tab = tab; self.feedback = None; if tab == Tab::Prefs { self.check_service(); } }
+            Msg::SelectTab(tab) => self.open_tab(tab),
             Msg::Hover(inside) => self.set_hovering(inside),
             Msg::HoverSettled(id) => if id == self.hover_gen { self.hover_settled(); },
             Msg::PreviewAnim => {
@@ -408,71 +362,19 @@ impl EayApp for Notch {
                 }
             }
             Msg::PreviewReopen => { self.tab = Tab::Prefs; self.set_expanded(true); }
-            Msg::SetAnimStyle(s) => { self.prefs.anim_style = s; self.save_prefs(); }
-            Msg::SetAnimSpeed(s) => { self.prefs.anim_speed = s; self.save_prefs(); }
-            Msg::SetCornerRadius(r) => {
-                self.prefs.corner_radius = r as f64;
-                self.save_prefs();
-            }
-            Msg::ToggleHoverExpand => { self.prefs.hover_to_expand = !self.prefs.hover_to_expand; self.save_prefs(); }
-            Msg::ToggleAutoCollapse => { self.prefs.auto_collapse_on_leave = !self.prefs.auto_collapse_on_leave; self.save_prefs(); }
-            Msg::SetCollapseDelay(ms) => { self.prefs.collapse_delay_ms = ms; self.save_prefs(); }
-            Msg::ToggleShowClock => { self.prefs.show_clock = !self.prefs.show_clock; self.save_prefs(); }
-            Msg::ToggleShowBattery => { self.prefs.show_battery = !self.prefs.show_battery; self.save_prefs(); }
-            Msg::SetThemePreset(preset) => { self.prefs.theme_preset = preset; self.rebuild_theme(); self.save_prefs(); }
-            Msg::SetAccent(accent) => { self.prefs.accent = accent; self.rebuild_theme(); self.save_prefs(); }
-            Msg::ToggleLiquidGlass => { self.prefs.liquid_glass = !self.prefs.liquid_glass; self.sync_glass(); self.save_prefs(); }
-            Msg::SetLook(look) => { self.prefs.look = look; self.sync_glass(); self.save_prefs(); }
-            Msg::ToggleBorderGlow => {
-                self.prefs.border_glow = !self.prefs.border_glow;
-                self.save_prefs();
-            }
+            Msg::Prefs(msg) => self.update_prefs(msg),
             // Without a Dock icon or a menu this is the only way out.
             Msg::Quit => std::process::exit(0),
-            Msg::ResetPrefs => {
-                self.prefs = Prefs::default();
-                pasteboard::set_watching(self.prefs.clipboard_history);
-                self.rebuild_theme();
-                self.save_prefs();
-                self.feedback = Some("Preferences reset".into());
-            }
-            Msg::Connected(version, approvals) => { self.gateway_connected(version); self.runs.clear(); self.set_approvals(approvals); }
-            Msg::Disconnected(reason, installed) => { self.gateway_lost(reason, installed); self.runs.clear(); self.approvals.clear(); }
+            Msg::Connected(version, waiting) => { self.gateway_connected(version); self.runs.clear(); self.set_waiting(waiting); self.refresh_usage(); self.load_targets(); }
+            Msg::Disconnected(reason, installed) => { self.gateway_lost(reason, installed); self.runs.clear(); self.set_waiting(Waiting::default()); }
             Msg::Gateway(msg) => self.update_gateway(msg),
-            Msg::Event(event) => self.track(event),
-            Msg::Approvals(approvals) => self.set_approvals(approvals),
-            Msg::Decide(id, approve) => {
-                self.error = None;
-                self.run(move |g| match g.decide(&id, approve).and_then(|()| g.approvals()) {
-                    Ok(left) => Msg::Approvals(left),
-                    Err(e) => Msg::Failed(e),
-                });
-            }
-            Msg::ApproveAll => {
-                let ids: Vec<String> = self.approvals.iter().map(|a| a.id.clone()).collect();
-                if ids.is_empty() { return; }
-                self.error = None;
-                self.run(move |g| {
-                    for id in ids { if let Err(e) = g.decide(&id, true) { return Msg::Failed(e); } }
-                    match g.approvals() { Ok(left) => Msg::Approvals(left), Err(e) => Msg::Failed(e) }
-                });
-            }
+            Msg::Agents(msg) => self.update_agents(msg),
+            Msg::Ask(msg) => self.update_ask(msg),
+            Msg::Usage(msg) => self.update_usage(msg),
             Msg::Failed(e) => self.error = Some(e),
-            Msg::Ask => self.ask_prompt(self.draft.clone()),
-            Msg::AskPreset(prompt) => self.ask_prompt(prompt),
-            Msg::Answered(prompt, result) => {
-                self.asking = false;
-                match result {
-                    Ok(answer) => { self.ask_history.insert(0, AskEntry { prompt, answer }); self.ask_history.truncate(8); }
-                    Err(e) => self.error = Some(e),
-                }
-                self.tab = Tab::Ask;
-                self.set_expanded(true);
-            }
-            Msg::ClearAskHistory => self.ask_history.clear(),
             Msg::CopyText(text, label) => {
                 if let Some(handle) = self.handle.clone() {
-                    spawn(move || match system::pbcopy(&text) {
+                    spawn(move || match pasteboard::copy(&Clip::Text(text)) {
                         Ok(()) => handle.dispatch(Msg::Feedback(label)),
                         Err(e) => handle.dispatch(Msg::Failed(e)),
                     });
@@ -480,31 +382,13 @@ impl EayApp for Notch {
             }
             Msg::PasteToNote => {
                 if let Some(handle) = self.handle.clone() {
-                    spawn(move || handle.dispatch(Msg::Pasted(system::pbpaste())));
+                    spawn(move || handle.dispatch(Msg::Pasted(pasteboard::text())));
                 }
             }
-            Msg::Pasted(result) => match result {
-                Ok(content) => { let len = content.len(); self.note = content; self.error = None; self.feedback = Some(format!("Pasted {len} chars")); }
-                Err(e) => self.error = Some(e),
-            },
+            Msg::Pasted(Some(text)) => { self.feedback = Some(format!("Pasted {} characters", text.chars().count())); self.note = text; self.error = None; }
+            Msg::Pasted(None) => self.error = Some("There is no text on the clipboard".into()),
             Msg::ClearNote => self.note.clear(),
-            Msg::TimerPreset(m) => { self.timer_running = false; self.timer_total = m * 60; self.timer_left = m * 60; }
-            Msg::TimerAddMinutes(m) => { self.timer_total = self.timer_total.saturating_add(m * 60); self.timer_left = self.timer_left.saturating_add(m * 60); }
-            Msg::TimerToggle => {
-                if self.timer_running { self.timer_running = false; }
-                else { if self.timer_left == 0 { self.timer_left = self.timer_total; } self.timer_running = true; self.spawn_timer_loop(); }
-            }
-            Msg::TimerReset => { self.timer_running = false; self.timer_left = self.timer_total; }
-            Msg::TimerTick => {
-                if !self.timer_running { return; }
-                if self.timer_left > 1 { self.timer_left -= 1; self.spawn_timer_loop(); }
-                else {
-                    self.timer_left = 0; self.timer_running = false;
-                    self.feedback = Some("Focus timer finished!".into());
-                    self.tab = Tab::Timer; self.set_expanded(true);
-                    system::notify("eay-notch", "Focus timer completed!");
-                }
-            }
+            Msg::Timer(msg) => self.update_timer(msg),
             Msg::SystemSnapshot(batt, clock) => { self.battery = batt; self.clock = clock; }
             Msg::RunAction(action) => {
                 if let Some(handle) = self.handle.clone() {
@@ -524,7 +408,7 @@ impl EayApp for Notch {
             Msg::Awake(Ok(on)) => {
                 self.awake = on;
                 self.error = None;
-                self.feedback = Some(if on { "Your Mac stays awake" } else { "Your Mac can sleep again" }.into());
+                self.feedback = Some(format!("Your {} {}", platform::DEVICE, if on { "stays awake" } else { "can sleep again" }));
             }
             Msg::Awake(Err(e)) => self.error = Some(e),
             Msg::Feedback(text) => { self.error = None; self.feedback = Some(text); }
@@ -533,11 +417,17 @@ impl EayApp for Notch {
 
     fn on_field_change(&mut self, field: u64, text: &str) {
         self.remeasure = true;
-        match field { FIELD_TASK => self.draft = text.to_string(), FIELD_NOTE => self.note = text.to_string(), _ => {} }
+        match field { FIELD_TASK => self.ask.draft = text.to_string(), FIELD_NOTE => self.note = text.to_string(), _ => self.type_answer(field, text) }
     }
 
     fn on_field_submit(&mut self, field: u64) {
-        if field == FIELD_TASK { self.ask_prompt(self.draft.clone()); }
+        match field { FIELD_TASK => self.update_ask(AskMsg::Send), FIELD_NOTE => {} _ => self.update_agents(AgentsMsg::Answer) }
+    }
+
+    fn on_key_named(&mut self, key: NamedKey, _modifiers: ModifiersState) {
+        if key == NamedKey::Escape && self.expanded {
+            self.dismiss();
+        }
     }
 
     fn on_file_drop(&mut self, file: DroppedFile, _pos: (f32, f32)) {

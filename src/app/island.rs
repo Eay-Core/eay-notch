@@ -2,8 +2,7 @@
 
 use super::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, Tab};
 use crate::core::look::{GlassLayout, Material, tile_radius};
-use crate::platform::tiles::{self, Tile};
-use crate::platform::window::{self, Shape};
+use crate::platform::{self, HANDLE, PANEL_MAX_HEIGHT, PANEL_WIDTH, Shape, Tile, tiles, window};
 use eayui_core::{UiArena, spawn};
 use std::time::{Duration, Instant};
 
@@ -24,8 +23,19 @@ impl Notch {
         self.is_glass() && self.prefs.look.layout == GlassLayout::Tiles
     }
 
+    /// Whether only a thin handle shows at the edge of the screen.
+    fn is_tucked(&self) -> bool {
+        let idle = !self.is_waiting() && self.runs.is_empty() && self.ask.running.is_none() && !self.timer_running;
+        self.prefs.tuck_away && !window::has_notch() && idle && !self.hovering && !self.files_over
+    }
+
+    /// Whether an agent cannot go on without the user.
+    pub fn is_waiting(&self) -> bool {
+        !self.approvals.is_empty() || !self.questions.is_empty()
+    }
+
     pub(super) fn sync_glass(&self) {
-        let glass = self.is_glass().then_some(window::Glass {
+        let glass = self.is_glass().then_some(platform::Glass {
             clear: self.prefs.look.material == Material::Clear,
             dark: !self.prefs.theme_preset.is_light(),
         });
@@ -42,6 +52,7 @@ impl Notch {
         if expanded {
             self.opened_at = Instant::now();
             self.refresh_system();
+            self.refresh_usage();
         }
     }
 
@@ -51,17 +62,19 @@ impl Notch {
         let key = self.tab.key();
         if let Some(body) = arena.measured_heights.get(&(MEASURE_BODY + key)) {
             let footer = arena.measured_heights.get(&(MEASURE_FOOTER + key)).unwrap_or(&0.0);
-            self.panel_height = (compact.h + body + footer).min(window::PANEL_MAX_HEIGHT);
+            self.panel_height = (compact.h + body + footer).min(PANEL_MAX_HEIGHT);
         }
         let target = if self.expanded {
-            Shape { w: window::PANEL_WIDTH, h: self.panel_height, radius: self.prefs.corner_radius as f32 }
+            Shape { w: PANEL_WIDTH, h: self.panel_height, radius: self.prefs.corner_radius as f32 }
+        } else if self.is_tucked() {
+            HANDLE
         } else {
             compact
         };
         let spring = self.prefs.spring();
         self.shape = Shape {
             w: arena.animate_spring_with(SPRING_W, target.w, spring),
-            h: arena.animate_spring_with(SPRING_H, target.h, spring).max(compact.h),
+            h: arena.animate_spring_with(SPRING_H, target.h, spring).max(HANDLE.h),
             radius: arena.animate_spring_with(SPRING_RADIUS, target.radius, spring).max(0.0),
         };
         let open = if self.expanded { 1.0 } else { 0.0 };
@@ -71,7 +84,7 @@ impl Notch {
 
     /// Puts native glass behind the tiles of the last layout.
     pub(super) fn step_tiles(&mut self, arena: &UiArena) {
-        let drawn = window::lagged_shape().h;
+        let drawn = platform::lagged_shape().h;
         let mut found: Vec<(u64, Tile)> = arena
             .pointer
             .tracked_rects
@@ -111,7 +124,7 @@ impl Notch {
 
     pub(super) fn hover_settled(&mut self) {
         // Never take the panel away from someone who still has something to do in it.
-        let busy = self.pinned || self.asking || !self.approvals.is_empty() || !self.draft.is_empty();
+        let busy = self.pinned || self.ask.running.is_some() || self.is_waiting() || !self.ask.draft.is_empty();
         if self.hovering && self.prefs.hover_to_expand {
             self.set_expanded(true);
         } else if !self.hovering && self.prefs.auto_collapse_on_leave && !busy {

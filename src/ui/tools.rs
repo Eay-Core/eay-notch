@@ -1,7 +1,7 @@
-//! Tools tab: macOS quick actions and a scratchpad.
+//! Tools tab: quick actions and a scratchpad.
 
 use crate::app::{FIELD_NOTE, Msg, Notch};
-use crate::platform::system::QuickAction;
+use crate::platform::QuickAction;
 use crate::ui::controls::{field, icon, icon_button, tile};
 use eayui_components::{IconKind, ui};
 use eayui_core::{AccessRole, Accessible, EayTheme, NodeId, UiArena, div, text_medium};

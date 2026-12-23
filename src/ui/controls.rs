@@ -1,8 +1,7 @@
 //! Small building blocks shared by the tabs.
 
-use crate::app::{Msg, Notch};
+use crate::app::{GatewayMsg, Msg, Notch};
 use crate::core::look::tile_key;
-use crate::platform::gateway::INSTALL_COMMAND;
 use eayui_components::{
     Button, ButtonVariant, ControlSize, Icon, IconKind, TextInput, TextInputStyle, ui,
 };
@@ -53,10 +52,14 @@ pub fn pill(label: &str, primary: bool, msg: Msg) -> Button<'_> {
         .on_click(msg)
 }
 
-/// For when `eay-gateway` is not on this Mac.
-pub fn copy_install_command(primary: bool) -> Button<'static> {
-    let copied = "Copied. Paste it in a terminal.".into();
-    pill("Copy install command", primary, Msg::CopyText(INSTALL_COMMAND.into(), copied))
+/// What to do about an `eay-gateway` that is busy or not installed. Otherwise nothing.
+pub fn gateway_action(app: &Notch, primary: bool) -> Option<Button<'static>> {
+    let install = Msg::Gateway(GatewayMsg::Install);
+    match app.service.busy {
+        Some(doing) => Some(pill(doing, primary, install).disabled(true)),
+        None if app.service.installed => None,
+        None => Some(pill("Install eay-gateway", primary, install)),
+    }
 }
 
 /// Borderless button for secondary housekeeping.

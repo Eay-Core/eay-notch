@@ -2,20 +2,27 @@
 
 # eay-notch
 
-An agentic macOS notch for [`eay-core`](https://github.com/Eay-Core/eay-core), built in Rust with [`eayui`](https://github.com/Eay-Core/eayui).
+An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-Core/eay-core), built in Rust with [`eayui`](https://github.com/Eay-Core/eayui).
 
 - **Watch:** the notch shows how many agents are running and what each one is doing.
 - **Approve:** when an agent needs permission to run a tool, the notch opens with the full call and Approve / Deny buttons.
-- **Delegate:** click the notch, type a task and press Run. Tools that write wait for your approval.
+- **Answer:** when an agent has a question, the notch shows it with the suggested answers and room for your own.
+- **Delegate:** click the notch, type a task and watch the answer as it is written. Pick the agent and the project, ask follow-up questions, or stop it. Tools that write wait for your approval.
+- **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app.
+- **Shelf:** drag files onto the notch and send them with AirDrop, or with the share window on Windows. The last 20 copied texts, files and images are there too; click one to copy it again.
+- **Tools:** screenshot, terminal, mute, lock, keep the computer awake, a focus timer and a quick note.
 
-- **Shelf:** drag files onto the notch and send them with AirDrop. The last 20 copied texts, files and images are there too; click one to copy it again.
-- **Tools:** screenshot, terminal, mute, lock, keep the Mac awake, a focus timer and a quick note.
+Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to open the notch with the cursor in the task field. Esc closes it.
 
-The glass is Apple's own Liquid Glass (macOS 26 or newer; older versions get a solid panel). Settings has five presets, Control Center, Crystal, Tinted, Frosted and Smoke, and separate controls for layout, material, darkness, tint and edge light. The tint uses the accent colour.
+The glass is Apple's own Liquid Glass (macOS 26 or newer; older versions and Windows get a solid panel). Settings has five presets, Control Center, Crystal, Tinted, Frosted and Smoke, and separate controls for layout, material, darkness, tint and edge light. The tint uses the accent colour.
 
 Clipboard history is kept in memory only and skips items that password managers mark as secret. Turn it off in Settings under "Remember copied items".
 
+On a screen without a camera housing the notch can tuck itself away until you point at the top edge. That is on by default on Windows. There the notch also stays behind full-screen apps.
+
 ## Install
+
+### macOS
 
 Apple Silicon, macOS 13 or newer:
 
@@ -23,20 +30,28 @@ Apple Silicon, macOS 13 or newer:
 brew install --cask nannndev/tap/eay-notch
 ```
 
-This also installs `eay-gateway`, which runs the agents. If the notch says it is not connected, open it and press **Start eay-gateway**, or turn on "Start eay-gateway automatically" in Settings. The same place updates the gateway and opens the notch at login. Every eay app on the Mac shares that one gateway; it stops by itself after 30 minutes without use.
+This also installs `eay-gateway`, which runs the agents. If the notch says it is not connected, open it and press **Start eay-gateway**, or turn on "Start eay-gateway automatically" in Settings. The same place updates the gateway and opens the notch at login. Every eay app on the computer shares that one gateway; it stops by itself after 30 minutes without use.
 
-Or download the zip from [Releases](https://github.com/Eay-Core/eay-notch/releases) and install the gateway separately. The app is signed with a Developer ID and notarized by Apple.
+Or download the zip from [Releases](https://github.com/Eay-Core/eay-notch/releases) and press **Install eay-gateway** in the notch. The app is signed with a Developer ID and notarized by Apple.
+
+### Windows
+
+Windows 10 or 11, 64-bit. Download the `windows-x64` zip from [Releases](https://github.com/Eay-Core/eay-notch/releases), unpack it and start `eay-notch.exe`. The app is not signed yet, so Windows warns at the first start: choose **More info**, then **Run anyway**.
+
+Point at the thin handle at the top of the screen to open the notch. If it says it is not connected, press **Install eay-gateway**.
+
+The install button downloads the gateway from the eay-core releases into `.eay-gateway` in your home folder, and refuses it unless it has the signature of the eay-core release key. Releases have that signature from 0.20.0 on.
 
 ## Run from source
 
-Needs an `eay-gateway` with `/gateway/events` and `/gateway/approvals`. 0.19.0 works; 0.3.0 does not.
+Needs an `eay-gateway` 0.19.0 or newer.
 
 ```sh
 eay-gateway          # in one terminal
 cargo run --release  # in another
 ```
 
-Click the top strip to open or close the panel. The app has no Dock icon; quit it at the bottom of Settings.
+Click the top strip to open or close the panel. The app has no Dock icon or taskbar button; quit it at the bottom of Settings.
 
 ## Configuration
 
@@ -44,8 +59,12 @@ Click the top strip to open or close the panel. The app has no Dock icon; quit i
 |---|---|---|
 | `EAY_GATEWAY_PORT` | `20129` | Port of the local gateway |
 | `EAY_GATEWAY_ADMIN_TOKEN` | unset | Set it if the gateway was started with an admin token |
-| `EAY_NOTCH_MODEL` | `auto` | Model, combo or agent for tasks, e.g. `agent/builder` |
-| `EAY_NOTCH_PROJECT` | unset | Project id (`prj_…`) whose files the agent may work on |
+| `EAY_NOTCH_MODEL` | `auto` | Model, combo or agent for tasks when no agent is picked, e.g. `agent/builder` |
+| `EAY_NOTCH_PROJECT` | unset | Project id (`prj_…`) whose files the agent may work on when none is picked |
+
+## Logos
+
+The provider logos in `assets/providers` belong to their owners and only show which provider was used.
 
 ## Code
 

@@ -1,33 +1,28 @@
-//! Agents tab: tool calls waiting for approval, live runs, and recent activity.
+//! Agents tab: tool calls and questions waiting for the user, live runs, and recent activity.
 
-use crate::app::{GatewayMsg, Msg, Notch, Tab};
-use crate::core::gateway::{Approval, Event};
-use crate::ui::controls::{card, copy_install_command, group, icon, pill};
+use crate::app::{AgentsMsg, FIELD_ANSWER, GatewayMsg, Msg, Notch, Tab};
+use crate::core::gateway::{Approval, Event, Question};
+use crate::ui::controls::{card, field, gateway_action, group, icon, pill, quiet};
 use eayui_components::{IconKind, LoadingDots, ui};
-use eayui_core::{EayTheme, NodeId, UiArena};
+use eayui_core::{EayTheme, NodeId, UiArena, div};
 
 pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let mut items: Vec<NodeId> = Vec::new();
 
     if !app.connected {
-        let start = Msg::Gateway(GatewayMsg::Start);
-        let action = match app.service.busy {
-            Some(doing) => pill(doing, true, start).disabled(true),
-            None if app.service.installed => pill("Start eay-gateway", true, start),
-            None => copy_install_command(true),
-        };
-        let action = action.build(arena, t);
+        let start = pill("Start eay-gateway", true, Msg::Gateway(GatewayMsg::Start));
+        let action = gateway_action(app, true).unwrap_or(start).build(arena, t);
         let reason = format!("{} ({})", app.offline, app.gateway.base_url());
         let body = empty(arena, t, "eay-gateway is not connected", &reason, action);
         items.push(card(app, arena, t, body));
-    } else if app.approvals.is_empty() && app.runs.is_empty() {
+    } else if !app.is_waiting() && app.runs.is_empty() {
         let action = pill("New task", app.recent_runs.is_empty(), Msg::SelectTab(Tab::Ask)).build(arena, t);
         let body = empty(arena, t, "No agents running", "Approvals and progress show up here.", action);
         items.push(card(app, arena, t, body));
     }
 
     if app.approvals.len() > 1 {
-        let all = pill("Approve all", false, Msg::ApproveAll).build(arena, t);
+        let all = pill("Approve all", false, Msg::Agents(AgentsMsg::ApproveAll)).build(arena, t);
         let title = format!("{} calls need your approval", app.approvals.len());
         let body = ui!(arena, t =>
             Row(w_full, shrink_0, items_center, justify_between, children: [
@@ -40,9 +35,13 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     for a in &app.approvals {
         items.push(approval(app, arena, t, a));
     }
+    // One at a time. The next one follows once this is answered.
+    if let Some(q) = app.questions.first() {
+        items.push(question(app, arena, t, q));
+    }
     let mut activity: Vec<NodeId> = Vec::new();
-    // A run waiting for approval is already shown by its approval above.
-    for r in app.runs.iter().filter(|r| r.phase != "awaiting_approval") {
+    // A run that waits for the user is already shown above.
+    for r in app.runs.iter().filter(|r| !matches!(r.phase.as_str(), "awaiting_approval" | "awaiting_answer")) {
         let dots = LoadingDots::new().build(arena, t);
         activity.push(run_row(arena, t, r, dots));
     }
@@ -70,6 +69,46 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     ui!(arena, t => Column(w_full, gap: 12.0, children: [for item in items { item }]))
 }
 
+/// What an agent wants to know, with its suggestions and room for own words.
+fn question(app: &Notch, arena: &mut UiArena, t: &EayTheme, q: &Question) -> NodeId {
+    let c = &t.colors;
+    let agent = q.agent.as_deref().unwrap_or("An agent");
+    let glyph = icon(arena, t, IconKind::CircleHelp, 16.0, c.warning);
+    let skip = quiet("Skip", Msg::Agents(AgentsMsg::Skip)).build(arena, t);
+    let send = pill("Send", true, Msg::Agents(AgentsMsg::Answer)).disabled(!app.is_answered()).build(arena, t);
+    let mut lines = vec![ui!(arena, t =>
+        Row(w_full, items_center, justify_between, gap: 12.0, children: [
+            Row(grow: 1.0, min_w: 0.0, gap: 8.0, items_center, children: [
+                glyph,
+                Text(format!("{agent} has a question"), size: t.type_scale.body, weight: SemiBold, color: c.text),
+            ]),
+            Row(gap: 8.0, shrink_0, children: [skip, send]),
+        ])
+    )];
+    for (i, (prompt, reply)) in q.questions.iter().zip(&app.replies).enumerate() {
+        let options: Vec<NodeId> = prompt
+            .options
+            .iter()
+            .enumerate()
+            .map(|(o, label)| pill(label, reply.picked.contains(&o), Msg::Agents(AgentsMsg::Pick(i, o))).build(arena, t))
+            .collect();
+        let hint = match (prompt.options.is_empty(), prompt.multi_select) {
+            (true, _) => "Your answer",
+            (false, true) => "Pick any, or add your own",
+            (false, false) => "Or type something else",
+        };
+        let own = field(app, arena, t, FIELD_ANSWER + i as u64, &reply.text, hint, Vec::new());
+        let mut parts = vec![ui!(arena, t => Text(prompt.question.as_str(), size: t.type_scale.small, color: c.text))];
+        if !options.is_empty() {
+            parts.push(div().row().wrap().w_full().gap(6.0).children(options).build(arena));
+        }
+        parts.push(own);
+        lines.push(ui!(arena, t => Column(w_full, shrink_0, gap: 8.0, children: [for p in parts { p }])));
+    }
+    let body = ui!(arena, t => Column(w_full, shrink_0, gap: 12.0, children: [for line in lines { line }]));
+    card(app, arena, t, body)
+}
+
 /// Says what is going on and offers the one useful next step.
 fn empty(arena: &mut UiArena, t: &EayTheme, title: &str, detail: &str, action: NodeId) -> NodeId {
     ui!(arena, t =>
@@ -87,8 +126,8 @@ fn approval(app: &Notch, arena: &mut UiArena, t: &EayTheme, a: &Approval) -> Nod
     let c = &t.colors;
     let agent = a.agent.as_deref().unwrap_or("An agent");
     let shield = icon(arena, t, IconKind::ShieldAlert, 16.0, c.warning);
-    let deny = pill("Deny", false, Msg::Decide(a.id.clone(), false)).build(arena, t);
-    let approve = pill("Approve", true, Msg::Decide(a.id.clone(), true)).build(arena, t);
+    let deny = pill("Deny", false, Msg::Agents(AgentsMsg::Decide(a.id.clone(), false))).build(arena, t);
+    let approve = pill("Approve", true, Msg::Agents(AgentsMsg::Decide(a.id.clone(), true))).build(arena, t);
     // In full: nobody should approve a call they cannot read.
     let call = ui!(arena, t =>
         Text(format!("{:#}", a.arguments), size: t.type_scale.caption, color: c.text_secondary, family: Mono)

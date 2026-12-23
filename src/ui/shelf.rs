@@ -1,7 +1,8 @@
-//! Shelf tab: files to AirDrop, and what was copied recently.
+//! Shelf tab: files to send, and what was copied recently.
 
 use crate::app::{Msg, Notch, ShelfMsg};
 use crate::core::shelf::{Clip, ClipEntry, file_name};
+use crate::platform::share;
 use crate::ui::controls::{card, group, icon, icon_button, pill, quiet, tile};
 use eayui_components::{IconKind, ui};
 use eayui_core::{
@@ -24,7 +25,7 @@ fn files(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let mut children = Vec::new();
     if files.is_empty() || hovering {
         let glyph = icon(arena, t, IconKind::Share, 18.0, if hovering { c.accent } else { c.text_secondary });
-        let text = if hovering { "Drop to add" } else { "Drop files here to AirDrop them" };
+        let text = if hovering { "Drop to add" } else { share::HINT };
         let choose = quiet("Choose files", Msg::Shelf(ShelfMsg::ChooseFiles)).build(arena, t);
         children.push(ui!(arena, t =>
             Row(w_full, items_center, gap: 10.0, children: [
@@ -36,7 +37,7 @@ fn files(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     } else {
         let chips: Vec<NodeId> = files.iter().map(|f| chip(arena, t, f)).collect();
         children.push(div().row().wrap().w_full().gap(8.0).children(chips).build(arena));
-        let send = pill("AirDrop", true, Msg::Shelf(ShelfMsg::AirDrop)).build(arena, t);
+        let send = pill(share::LABEL, true, Msg::Shelf(ShelfMsg::Share)).build(arena, t);
         let copy = pill("Copy", false, Msg::Shelf(ShelfMsg::CopyFiles)).build(arena, t);
         let add = quiet("Add", Msg::Shelf(ShelfMsg::ChooseFiles)).build(arena, t);
         let clear = quiet("Clear", Msg::Shelf(ShelfMsg::ClearFiles)).build(arena, t);

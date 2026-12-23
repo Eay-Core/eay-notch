@@ -7,8 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Windows 10 and 11: the same notch as a solid panel at the top of the main screen. It tucks itself away when idle and stays behind full-screen apps. Files go to the Windows share window instead of AirDrop.
+- Questions from agents open the notch. Pick a suggested answer, type your own, or skip.
+- Ask shows the answer as it is written, can be stopped, and remembers the conversation for follow-up questions.
+- Ask lets you pick the agent and the project.
+- Usage tab: tokens, requests and estimated cost for today, 7 or 30 days, with a chart per day and a split by provider and model in the colours and with the logos of the providers. eay-core 0.20 and newer also split it by app.
+- A global shortcut opens the notch with the cursor in the task field: ⌥ Space, or Ctrl+Alt+Space on Windows. It is off by default. Esc closes the notch.
+- "Tuck away when idle" for screens without a camera housing. On by default on Windows.
 - The notch also finds an `eay-gateway` that another EAY app installed in `~/.eay-gateway/bin`.
 - Requests name the app (`x-eay-app`), so eay-core can report usage per app.
+
+### Changed
+
+- If `eay-gateway` is missing, one button installs and starts it. It used to copy a command for the terminal. The download must have the signature of the eay-core release key, which releases have from 0.20.0 on.
 
 ## [0.2.0] - 2026-12-23
 

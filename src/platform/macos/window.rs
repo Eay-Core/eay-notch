@@ -4,48 +4,25 @@
 //! rebuilds, and the native glass view follows the same shape. Main thread only, except
 //! [`is_mouse_inside`].
 
+use crate::platform::{CANVAS, Glass, PILL, Shape, push_shape};
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSApplication, NSApplicationActivationPolicy, NSEvent, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSMainMenuWindowLevel, NSScreen, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowOrderingMode,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSEvent, NSGlassEffectView,
+    NSGlassEffectViewStyle, NSMainMenuWindowLevel, NSRunningApplication, NSScreen, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowOrderingMode, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// Room for the status on each side of the camera housing.
 const WING: f32 = 72.0;
-pub const PANEL_WIDTH: f32 = 640.0;
-pub const PANEL_MAX_HEIGHT: f32 = 420.0;
-/// Panel plus room for the spring to overshoot and for the shadow.
-const CANVAS: (f32, f32) = (PANEL_WIDTH + 100.0, PANEL_MAX_HEIGHT + 60.0);
-
-/// Island size and bottom corner radius, centred on the top edge of the window.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Shape {
-    pub w: f32,
-    pub h: f32,
-    pub radius: f32,
-}
-
-/// Look of the glass behind the island.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Glass {
-    pub clear: bool,
-    pub dark: bool,
-}
-
-/// Frames the glass waits before it grows. Metal shows a frame later than AppKit moves a view,
-/// so without this the glass sticks out around the content while the island opens.
-const GLASS_LAG: usize = 3;
 
 thread_local! {
-    static RECENT: Cell<[Shape; GLASS_LAG]> = const {
-        Cell::new([Shape { w: 0.0, h: 0.0, radius: 0.0 }; GLASS_LAG])
-    };
+    static BEFORE: Cell<Option<Retained<NSRunningApplication>>> = const { Cell::new(None) };
     static GLASS: OnceCell<Retained<NSGlassEffectView>> = const { OnceCell::new() };
 }
 
@@ -57,32 +34,32 @@ fn screen() -> Option<Retained<NSScreen>> {
     NSScreen::screens(MainThreadMarker::new()?).firstObject()
 }
 
-/// Notch `(width, height)`, or a similar pill on screens without one.
-pub fn notch() -> (f32, f32) {
-    let Some(screen) = screen() else {
-        return (190.0, 34.0);
-    };
+/// Camera housing `(width, height)`, if this screen has one.
+fn housing() -> Option<(f32, f32)> {
+    let screen = screen()?;
     let top = screen.safeAreaInsets().top;
     if top == 0.0 {
-        return (190.0, 34.0);
+        return None;
     }
     let sides =
         screen.auxiliaryTopLeftArea().size.width + screen.auxiliaryTopRightArea().size.width;
     let width = (screen.frame().size.width - sides).max(160.0);
-    (width as f32, top.max(34.0) as f32)
+    Some((width as f32, top.max(34.0) as f32))
+}
+
+/// Whether the closed island surrounds a camera housing.
+pub fn has_notch() -> bool {
+    housing().is_some()
+}
+
+/// Width of what the open panel's header must keep clear of.
+#[cfg(test)]
+pub fn notch_width() -> f32 {
+    housing().map_or(PILL.w, |(w, _)| w)
 }
 
 pub fn compact() -> Shape {
-    let (w, h) = notch();
-    Shape {
-        w: w + 2.0 * WING,
-        h,
-        radius: 12.0,
-    }
-}
-
-pub fn canvas() -> (f32, f32) {
-    CANVAS
+    housing().map_or(PILL, |(w, h)| Shape { w: w + 2.0 * WING, h, radius: 12.0 })
 }
 
 /// Whether this macOS has Liquid Glass (26 or newer).
@@ -102,6 +79,23 @@ pub fn hide_from_dock() {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm)
             .setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    }
+}
+
+/// Brings the notch forward, so that typing goes to it.
+pub fn focus() {
+    BEFORE.set(NSWorkspace::sharedWorkspace().frontmostApplication());
+    if let (Some(mtm), Some(win)) = (MainThreadMarker::new(), window()) {
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        win.makeKeyAndOrderFront(None);
+    }
+}
+
+/// Lets the user type on in the app that was in front before [`focus`].
+pub fn give_back_focus() {
+    if let Some(app) = BEFORE.take() {
+        app.activateWithOptions(NSApplicationActivationOptions::empty());
     }
 }
 
@@ -145,6 +139,9 @@ pub fn attach() {
     }
 }
 
+/// Full-screen apps on a Mac have their own Space, so there is nothing to look after.
+pub fn keep_in_place() {}
+
 /// Lets clicks outside the island reach the apps below.
 pub fn set_click_through(on: bool) {
     if let Some(win) = window() {
@@ -183,22 +180,6 @@ pub(super) fn apply(view: &NSGlassEffectView, g: Glass) {
     view.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
 }
 
-/// Smallest of the last few shapes: late when the island grows, on time when it shrinks.
-fn glass_shape(shape: Shape) -> Shape {
-    let mut recent = RECENT.get();
-    recent.rotate_left(1);
-    recent[GLASS_LAG - 1] = shape;
-    RECENT.set(recent);
-    lagged_shape()
-}
-
-/// The island as far as Metal has surely drawn it.
-pub fn lagged_shape() -> Shape {
-    let recent = RECENT.get();
-    let min = |pick: fn(&Shape) -> f32| recent.iter().map(pick).fold(f32::INFINITY, f32::min);
-    Shape { w: min(|s| s.w), h: min(|s| s.h), radius: recent[GLASS_LAG - 1].radius }
-}
-
 /// Moves the glass and the pointer area to `shape`. Called every frame while it animates.
 pub fn set_shape(shape: Shape) {
     let Some(win) = window() else {
@@ -218,7 +199,7 @@ pub fn set_shape(shape: Shape) {
     let frame = win.frame();
     let (w, h) = (f64::from(shape.w), f64::from(shape.h));
     let x = (frame.size.width - w) / 2.0;
-    let glass = glass_shape(shape);
+    let glass = push_shape(shape);
     GLASS.with(|cell| {
         if let Some(view) = cell.get() {
             let (w, h) = (f64::from(glass.w), f64::from(glass.h));
@@ -250,21 +231,4 @@ pub fn is_mouse_inside(margin: f32) -> bool {
     let (px, py) = (p.x as f32, p.y as f32);
     // No upper limit: above the island is only the screen edge.
     w > 0.0 && px >= x - margin && px <= x + w + margin && py >= y - margin
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn glass_stays_inside_the_island_and_catches_up() {
-        let at = |v: f32| Shape { w: v, h: v, radius: 12.0 };
-        for v in [10.0, 40.0, 90.0, 100.0, 60.0, 20.0] {
-            assert!(glass_shape(at(v)).w <= v);
-        }
-        for _ in 1..GLASS_LAG {
-            glass_shape(at(50.0));
-        }
-        assert_eq!(glass_shape(at(50.0)), at(50.0));
-    }
 }
