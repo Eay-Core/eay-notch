@@ -62,6 +62,10 @@ pub fn compact() -> Shape {
     housing().map_or(PILL, |(w, h)| Shape { w: w + 2.0 * WING, h, radius: 12.0 })
 }
 
+/// The glass is a view behind eayui's, see [`set_glass`].
+pub const EAYUI_GLASS: bool = false;
+pub const GLASS_NAME: &str = "Liquid Glass";
+
 /// Whether this macOS has Liquid Glass (26 or newer).
 pub fn has_glass() -> bool {
     AnyClass::get(c"NSGlassEffectView").is_some()

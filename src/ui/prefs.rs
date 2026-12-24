@@ -14,7 +14,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
 
     let mut glass = Vec::new();
     if window::has_glass() {
-        glass.push(toggle(arena, t, "Liquid Glass", p.liquid_glass, Msg::Prefs(PrefsMsg::LiquidGlass)));
+        glass.push(toggle(arena, t, window::GLASS_NAME, p.liquid_glass, Msg::Prefs(PrefsMsg::LiquidGlass)));
     }
     if app.is_glass() {
         let l = p.look;

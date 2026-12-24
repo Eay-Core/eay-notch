@@ -15,7 +15,7 @@ An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-
 
 Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to open the notch with the cursor in the task field. Esc closes it.
 
-The glass is Apple's own Liquid Glass (macOS 26 or newer; older versions and Windows get a solid panel). Settings has five presets, Control Center, Crystal, Tinted, Frosted and Smoke, and separate controls for layout, material, darkness, tint and edge light. The tint uses the accent colour.
+The glass is Apple's own Liquid Glass on macOS 26 or newer, and a blur of the desktop on Windows 11. Older versions of both get a solid panel. Settings has five presets, Control Center, Crystal, Tinted, Frosted and Smoke, and separate controls for layout, material, darkness, tint and edge light. The tint uses the accent colour.
 
 Clipboard history is kept in memory only and skips items that password managers mark as secret. Turn it off in Settings under "Remember copied items".
 

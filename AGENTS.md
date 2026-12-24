@@ -34,7 +34,7 @@ src/
 │   ├── update.rs      # Newest versions on GitHub, comparing versions
 │   ├── macos/         # AppKit. windows/ has the same files with the same functions (Win32, WinRT)
 │   │   ├── window.rs      # Fixed window, its shape and pointer area. macOS: native Liquid Glass
-│   │   ├── tiles.rs       # One native glass view per block of the panel. Windows: nothing
+│   │   ├── tiles.rs       # One native glass view per block of the panel. Windows: nothing, eayui does it
 │   │   ├── pasteboard.rs  # Watches, reads and writes the clipboard (text, files, images)
 │   │   ├── share.rs       # AirDrop window, or the Windows share window
 │   │   ├── installer.rs   # Replaces and restarts the notch: Homebrew, or the zip on Windows
@@ -74,7 +74,7 @@ src/
 ## Island and Glass
 
 - The window has a fixed size and never resizes. `Notch::step_island` springs the shape inside it every frame; animate that, not the `NSWindow`.
-- Glass is Apple's `NSGlassEffectView` behind eayui's transparent surface (macOS 26+; older versions get a solid panel). Do not use eayui's `liquid_glass`, `GlassPanel` or `.glass(true)` here: they can only refract this window's own pixels, which are empty.
+- Glass is Apple's `NSGlassEffectView` behind eayui's transparent surface (macOS 26+; older versions get a solid panel). On Windows eayui blurs the desktop instead, see below. Do not use eayui's `liquid_glass`, `GlassPanel` or `.glass(true)` here: they can only refract this window's own pixels, which are empty.
 - Two layouts. Panel is one sheet of glass (`window.rs`). Tiles gives every block its own glass like Control Center (`tiles.rs`), with nothing behind them.
 - Put every block of a tab on `controls::card` or `controls::tile`. In the Tiles layout anything else floats on the bare desktop and cannot be read.
 - Tiles get their place from `track_bounds`, one frame after the content. `step_tiles` asks for that extra frame; keep it.
@@ -103,8 +103,9 @@ src/
 
 ## Windows
 
-- The window is opaque: wgpu offers no transparent surface for it. `window.rs` cuts it to the island with a window region, which also lets clicks through. Nothing outside `Shape` can show, so no shadows or glow.
-- No glass, so `Look` has no effect. Everything must be readable on the solid panel.
+- eayui draws the glass (`EAYUI_GLASS`): `controls::over_glass` marks a node with `system_glass`, which blurs the desktop behind it on Windows 11. A blur alone does not darken a white desktop, so eayui adds a layer of at least 70% (Regular) or 35% (Clear), and `darkness` and `tint` go on top.
+- Windows 10, and a user who turned transparency effects off, get solid colours. Everything must be readable on them too.
+- The window region in `window.rs` lets clicks around the island through. Without Direct3D 12 the window is opaque, and the region also hides that area, so draw no shadows or glow outside `Shape`.
 - Start programs with `quiet_command`, or a console window flashes up.
 - The `.exe` is not signed yet.
 

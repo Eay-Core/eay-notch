@@ -3,6 +3,12 @@
 All notable changes to eay-notch are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Glass on Windows 11: the desktop shows through the panel, blurred, with the same presets and controls as on macOS. Windows 10 keeps the solid panel.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

@@ -1,16 +1,19 @@
 //! A fixed, always-on-top window at the top of the main screen, cut to the shape of the island.
 //!
-//! The window never resizes. A window region hides everything around the island, and lets clicks
-//! there reach the apps below.
+//! The window never resizes. A window region lets clicks around the island reach the apps below. It
+//! also hides that area where the window cannot be transparent, without Direct3D 12.
 
+use super::wide;
 use crate::platform::{CANVAS, Glass, PILL, Shape, push_shape};
 use std::cell::Cell;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     SetWindowRgn,
 };
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
@@ -21,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
+use windows::core::PCWSTR;
 
 /// winit's window class. Its hidden helper windows have other names.
 const CLASS: &str = "Window Class";
@@ -50,8 +54,28 @@ pub fn compact() -> Shape {
     PILL
 }
 
+/// eayui blurs what is behind a node.
+pub const EAYUI_GLASS: bool = true;
+pub const GLASS_NAME: &str = "Glass";
+
+/// Windows 10 cannot blur behind a part of a window.
 pub fn has_glass() -> bool {
-    false
+    static NEW: OnceLock<bool> = OnceLock::new();
+    *NEW.get_or_init(|| build().is_some_and(|b| b >= 22000))
+}
+
+fn build() -> Option<u32> {
+    let (key, name) = (wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), wide("CurrentBuildNumber"));
+    let mut data = [0_u16; 16];
+    let mut len = size_of_val(&data) as u32;
+    // SAFETY: `len` is the size of `data` in bytes, and both strings are null-terminated.
+    unsafe {
+        let (key, name) = (PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()));
+        RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, None, Some(data.as_mut_ptr().cast()), Some(&mut len))
+    }
+    .ok()
+    .ok()?;
+    String::from_utf16_lossy(&data).trim_end_matches('\0').parse().ok()
 }
 
 pub fn set_glass(_glass: Option<Glass>) {}

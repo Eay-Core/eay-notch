@@ -1,13 +1,14 @@
 //! Small building blocks shared by the tabs.
 
 use crate::app::{GatewayMsg, Msg, Notch};
-use crate::core::look::tile_key;
+use crate::core::look::{Material, tile_key};
+use crate::platform::window;
 use eayui_components::{
     Button, ButtonVariant, ControlSize, Icon, IconKind, TextInput, TextInputStyle, ui,
 };
 use eayui_core::{
-    AccessRole, Accessible, DivBuilder, EayTheme, GpuShape, NodeId, Rgba, Spring, UiArena, div, text_medium,
-    text_no_wrap,
+    AccessRole, Accessible, DivBuilder, EayTheme, GpuShape, NodeId, Rgba, Spring, SystemGlass, UiArena, div,
+    text_medium, text_no_wrap,
 };
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -101,7 +102,18 @@ pub fn tile(app: &Notch, arena: &mut UiArena, t: &EayTheme, radius: f32, node: D
         Rgba::rgba8(255, 255, 255, 255).with_alpha(look.edge.alpha())
     };
     let key = tile_key(arena.next_auto_key(), radius);
-    node.bg(look.fill(app.prefs.theme_preset.palette().bottom, app.prefs.accent.color())).border(1.0, rim).track_bounds(key)
+    over_glass(app, node, app.prefs.theme_preset.palette().bottom).border(1.0, rim).track_bounds(key)
+}
+
+/// Paints `color` over the glass behind `node`. A plain blur does not darken a white desktop like
+/// Apple's glass does, so eayui always adds a layer that keeps text easy to read.
+pub fn over_glass(app: &Notch, node: DivBuilder, color: Rgba) -> DivBuilder {
+    let look = app.prefs.look;
+    let paint = look.fill(color, app.prefs.accent.color());
+    if !window::EAYUI_GLASS {
+        return node.bg(paint);
+    }
+    node.bg(color).system_glass(SystemGlass { clear: look.material == Material::Clear, tint: Some(paint) })
 }
 
 /// Gives loose content a tile to sit on. On the shared sheet it needs none.

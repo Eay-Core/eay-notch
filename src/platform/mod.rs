@@ -38,7 +38,7 @@ pub struct Shape {
 
 /// Look of the glass behind the island.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(windows, allow(dead_code))] // Windows has no glass to give a look to.
+#[cfg_attr(windows, allow(dead_code))] // eayui draws the glass there.
 pub struct Glass {
     pub clear: bool,
     pub dark: bool,
