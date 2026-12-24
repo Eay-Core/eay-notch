@@ -1,6 +1,6 @@
 //! Settings: grouped rows, one control per line.
 
-use crate::app::{GatewayMsg, Msg, Notch, PrefsMsg, ShelfMsg};
+use crate::app::{GatewayMsg, Msg, Notch, PrefsMsg, ShelfMsg, UpdateMsg, VERSION};
 use crate::core::prefs::{AnimSpeed, AnimStyle};
 use crate::core::look::{EdgeLight, GlassLayout, GlassTint, Look, LookPreset, Material};
 use crate::core::theme::{AccentSwatch, ThemePreset};
@@ -71,14 +71,9 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     behavior.push(toggle(arena, t, "Show battery", p.show_battery, Msg::Prefs(PrefsMsg::ShowBattery)));
 
     let s = &app.service;
-    let version = s.version.as_deref().unwrap_or("not connected");
-    // Switching versions restarts the gateway, which would cut off a running agent.
-    let update = pill("Update", false, Msg::Gateway(GatewayMsg::Update)).disabled(!app.runs.is_empty());
-    let update = gateway_action(app, false).unwrap_or(update).build(arena, t);
     let startup = vec![
         toggle(arena, t, "Open at login", s.opens_at_login, Msg::Gateway(GatewayMsg::ToggleLogin)),
         toggle(arena, t, "Start eay-gateway automatically", p.start_gateway, Msg::Gateway(GatewayMsg::ToggleAutoStart)),
-        row(arena, t, &format!("eay-gateway ({version})"), update),
     ];
 
     let preview = pill("Preview animation", false, Msg::PreviewAnim).build(arena, t);
@@ -88,19 +83,63 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let motion = section(app, arena, t, "Motion", motion);
     let behavior = section(app, arena, t, "Behavior", behavior);
     let startup = section(app, arena, t, "Startup", startup);
+    let updates = updates(app, arena, t);
+    let updates = section(app, arena, t, "Updates", updates);
+    let news = app.notch_update().or(app.gateway_update()).is_some();
+    let (first, last) = if news { (Some(updates), None) } else { (None, Some(updates)) };
     let quit = quiet("Quit eay-notch", Msg::Quit).build(arena, t);
     let footer = ui!(arena, t => Row(w_full, gap: 8.0, children: [preview, reset, quit]));
     let footer = card(app, arena, t, footer);
     ui!(arena, t =>
         Column(w_full, gap: 12.0, children: [
+            for u in first.into_iter() { u }
             for g in glass.into_iter() { g }
             look,
             motion,
             behavior,
             startup,
+            for u in last.into_iter() { u }
             footer,
         ])
     )
+}
+
+/// Installed versions, and a button where there is a newer one.
+fn updates(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> Vec<NodeId> {
+    let u = &app.updates;
+    let current = |arena: &mut UiArena| {
+        let text = if u.latest.is_some() { "Up to date" } else { "" };
+        ui!(arena, t => Text(text, size: t.type_scale.caption, color: t.colors.text_muted, no_wrap))
+    };
+    let notch = match app.notch_update() {
+        _ if u.installing => pill("Updating", true, Msg::Update(UpdateMsg::Install)).disabled(true).build(arena, t),
+        // The notch restarts, which would cut off an answer.
+        Some(v) => pill(&format!("Update to {v}"), true, Msg::Update(UpdateMsg::Install)).disabled(app.ask.running.is_some()).build(arena, t),
+        None => current(arena),
+    };
+
+    let (version, running) = (app.service.version.as_deref(), app.runs.len());
+    let newer = app.gateway_update();
+    let label = newer.map_or("Update".into(), |v| format!("Update to {v}"));
+    // Switching versions restarts the gateway, which would cut off a running agent.
+    let update = pill(&label, newer.is_some(), Msg::Gateway(GatewayMsg::Update)).disabled(running > 0);
+    let gateway = match (gateway_action(app, false), newer) {
+        (Some(action), _) => action.build(arena, t),
+        (None, None) if u.latest.is_some() && version.is_some() => current(arena),
+        (None, _) => update.build(arena, t),
+    };
+    let mut name = format!("eay-gateway {}", version.unwrap_or("(not connected)"));
+    if newer.is_some() && running > 0 {
+        name += if running == 1 { ", can update once the agent is done" } else { ", can update once the agents are done" };
+    }
+
+    let check = if u.checking { "Checking" } else { "Check now" };
+    let check = pill(check, false, Msg::Update(UpdateMsg::Check)).disabled(u.checking).build(arena, t);
+    vec![
+        row(arena, t, &format!("eay-notch {VERSION}"), notch),
+        row(arena, t, &name, gateway),
+        row(arena, t, "Looks for new versions every six hours", check),
+    ]
 }
 
 fn section(app: &Notch, arena: &mut UiArena, t: &EayTheme, title: &str, rows: Vec<NodeId>) -> NodeId {

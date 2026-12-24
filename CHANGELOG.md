@@ -3,6 +3,24 @@
 All notable changes to eay-notch are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- Settings show the installed versions of eay-notch and `eay-gateway` and update both with one button. The notch looks for new versions when it starts and every six hours, and tells you once with a notification and a dot on the settings button.
+- The timer knows focus, breaks and a longer rest after four sessions, gets the next one ready by itself, and shows when it ends. The closed notch shows its progress as a ring.
+- Pointing at a day in the Usage tab shows its tokens, requests and cost.
+
+### Changed
+
+- The chart in the Usage tab has a scale, a label for each day and slimmer columns.
+- The update button says when it waits for a running agent. It used to be grey without a reason.
+
+### Fixed
+
+- Updating `eay-gateway` said "up to date" when Homebrew did not have the new release yet.
+- The timer ran too fast after a quick pause and start, and stood still while the computer slept.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

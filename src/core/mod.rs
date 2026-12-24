@@ -8,4 +8,5 @@ pub mod look;
 pub mod prefs;
 pub mod shelf;
 pub mod theme;
+pub mod timer;
 pub mod usage;

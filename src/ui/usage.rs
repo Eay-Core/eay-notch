@@ -5,6 +5,7 @@ use crate::app::{Msg, Notch, UsageMsg};
 use crate::core::brand::Brand;
 use crate::core::limits::{Account, Limits, Window};
 use crate::core::usage::{Range, Share, Usage};
+use crate::ui::chart;
 use crate::ui::controls::{card, segments};
 use eayui_components::ui;
 use eayui_core::{AccessRole, Accessible, EayTheme, ImageFit, ImageId, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap};
@@ -40,7 +41,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         ])
     )];
     if usage.days.len() > 1 && usage.tokens > 0 {
-        parts.push(days(arena, t, usage));
+        parts.push(chart::days(app, arena, t, usage));
     }
     let head = ui!(arena, t => Column(w_full, shrink_0, gap: 14.0, children: [for p in parts { p }]));
     let mut cards = vec![card(app, arena, t, head)];
@@ -89,45 +90,6 @@ fn section(app: &Notch, arena: &mut UiArena, t: &EayTheme, title: &str, rows: Ve
         ])
     );
     card(app, arena, t, body)
-}
-
-/// One bar per day. The last one is today.
-fn days(arena: &mut UiArena, t: &EayTheme, usage: &Usage) -> NodeId {
-    const HEIGHT: f32 = 64.0;
-    let c = &t.colors;
-    let busiest = usage.days.iter().max_by_key(|d| d.tokens);
-    let most = busiest.map_or(1, |d| d.tokens).max(1);
-    let last = usage.days.len() - 1;
-    let mut bars = Vec::with_capacity(usage.days.len());
-    for (i, day) in usage.days.iter().enumerate() {
-        let (height, color) = match day.tokens {
-            0 => (2.0, c.border_strong),
-            // Tall enough to tell a quiet day from an empty one.
-            n => ((n as f32 / most as f32 * HEIGHT).max(5.0), if i == last { c.accent } else { c.accent.with_alpha(0.5) }),
-        };
-        let bar = div()
-            .grow(1.0)
-            .basis_0()
-            .h(height)
-            .rounded(3.0)
-            .bg(color)
-            .accessible(Accessible::new(AccessRole::Image, format!("{}: {} tokens", day.label, short(day.tokens))));
-        bars.push(bar.build(arena));
-    }
-    let gap = if bars.len() > 7 { 3.0 } else { 8.0 };
-    let bars = div().row().w_full().shrink_0().h(HEIGHT).items_end().gap(gap).children(bars).build(arena);
-    let first = usage.days[0].label.as_str();
-    let peak = busiest.map_or_else(String::new, |d| format!("Busiest: {}, {}", d.label, short(d.tokens)));
-    ui!(arena, t =>
-        Column(w_full, shrink_0, gap: 6.0, children: [
-            bars,
-            Row(w_full, shrink_0, justify_between, children: [
-                Text(first, size: t.type_scale.caption, color: c.text_muted, no_wrap),
-                Text(peak, size: t.type_scale.caption, color: c.text_secondary, no_wrap),
-                Text("Today", size: t.type_scale.caption, color: c.text_muted, no_wrap),
-            ])
-        ])
-    )
 }
 
 fn limits(arena: &mut UiArena, t: &EayTheme, limits: &Limits) -> Vec<NodeId> {
@@ -256,7 +218,7 @@ fn logo(arena: &mut UiArena, t: &EayTheme, brand: &Brand, size: f32) -> NodeId {
     tile.bg(t.colors.elevated).child(letter).build(arena)
 }
 
-fn cost(micros: u64) -> Option<String> {
+pub fn cost(micros: u64) -> Option<String> {
     match micros {
         0 => None,
         1..10_000 => Some("< $0.01".into()),
@@ -265,7 +227,7 @@ fn cost(micros: u64) -> Option<String> {
 }
 
 /// `1234567` as `1.2M`.
-fn short(n: u64) -> String {
+pub fn short(n: u64) -> String {
     match n {
         0..1_000 => n.to_string(),
         1_000..999_950 => format!("{:.1}K", n as f64 / 1e3),

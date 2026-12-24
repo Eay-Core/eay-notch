@@ -2,6 +2,7 @@
 
 mod agents;
 mod ask;
+mod chart;
 mod controls;
 mod prefs;
 mod shelf;
@@ -13,7 +14,7 @@ mod usage;
 
 use crate::app::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, SCROLL_BODY, Tab};
 use crate::platform::{PANEL_WIDTH, window};
-use controls::{card, dot, icon, icon_button, note};
+use controls::{card, dot, icon, icon_button, note, ring};
 use eayui_components::{AnimateLoop, Easing, IconKind, LoopPreset, ui};
 use eayui_core::{
     AccessRole, Accessible, EayTheme, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap,
@@ -21,6 +22,8 @@ use eayui_core::{
 
 const TAB_FADE: u64 = 0x00E4_7A01;
 const TAB_SLOT: u64 = 0x00E4_7A10;
+/// Marks that a new version is there.
+const UPDATE: Rgba = Rgba::rgba8(255, 159, 10, 255);
 const BLACK: Rgba = Rgba::rgba8(0, 0, 0, 255);
 const WHITE: Rgba = Rgba::rgba8(255, 255, 255, 255);
 
@@ -106,12 +109,15 @@ fn surface(app: &Notch, arena: &mut UiArena) -> NodeId {
 
 fn compact_strip(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId {
     let (label, color) = app.status();
-    let busy = app.is_waiting() || !app.runs.is_empty() || app.timer_running;
-    let light = dot(arena, color, 7.0);
-    let light = AnimateLoop::new(light)
-        .preset(LoopPreset::Pulse)
-        .paused(!busy)
-        .build(arena);
+    let busy = app.is_waiting() || !app.runs.is_empty() || app.timer.is_running();
+    // The timer only has its place here while nothing more urgent does.
+    let light = if app.timer.is_running() && !app.is_waiting() && app.runs.is_empty() {
+        let left = app.timer.left as f32 / app.timer.total.max(1) as f32;
+        ring(arena, 14.0, 0.62, timer::color(app), WHITE.with_alpha(0.2), left)
+    } else {
+        let light = dot(arena, color, 7.0);
+        AnimateLoop::new(light).preset(LoopPreset::Pulse).paused(!busy).build(arena)
+    };
     let text = text_medium(arena, label.as_str(), WHITE.with_alpha(0.86), t.type_scale.caption);
     let text = text_no_wrap(arena, text);
     div()
@@ -220,7 +226,7 @@ fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         (Tab::Agents, IconKind::Bot, "Agents", app.is_waiting() || !app.runs.is_empty()),
         (Tab::Ask, IconKind::MessageCircle, "Ask", app.ask.running.is_some()),
         (Tab::Shelf, IconKind::Inbox, "Shelf", !app.shelf.files.is_empty()),
-        (Tab::Timer, IconKind::Timer, "Timer", app.timer_running),
+        (Tab::Timer, IconKind::Timer, "Timer", app.timer.is_running()),
         (Tab::Tools, IconKind::Wrench, "Tools", app.awake),
     ]
     .map(|(tab, kind, label, live)| tab_button(app, arena, t, tab, kind, label, live));
@@ -251,7 +257,12 @@ fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let pin_label = if app.pinned { "Let the panel close" } else { "Keep the panel open" };
     right.push(header_button(arena, t, IconKind::Pin, pin_label, app.pinned, Msg::TogglePin));
     let settings = Msg::SelectTab(Tab::Prefs);
-    right.push(header_button(arena, t, IconKind::Sliders, "Settings", app.tab == Tab::Prefs, settings));
+    let mut button = vec![header_button(arena, t, IconKind::Sliders, "Settings", app.tab == Tab::Prefs, settings)];
+    if app.notch_update().or(app.gateway_update()).is_some() {
+        let mark = dot(arena, UPDATE, 7.0);
+        button.push(div().absolute().inset(Some(2.0), Some(2.0), None, None).child(mark).build(arena));
+    }
+    right.push(div().children(button).build(arena));
     let right = div().row().items_center().gap(2.0).children(right).build(arena);
 
     div()

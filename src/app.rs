@@ -7,6 +7,7 @@ mod island;
 mod prefs;
 mod shelf;
 mod timer;
+mod update;
 mod usage;
 
 pub use agents::{AgentsMsg, Reply};
@@ -15,12 +16,14 @@ pub use gateway::GatewayMsg;
 pub use prefs::PrefsMsg;
 pub use shelf::ShelfMsg;
 pub use timer::TimerMsg;
+pub use update::{UpdateMsg, VERSION};
 pub use usage::UsageMsg;
 
 use crate::core::gateway::{Approval, Event, Gateway, Question, Waiting};
 use crate::core::prefs::Prefs;
 use crate::core::shelf::{Clip, Shelf};
 use crate::core::theme;
+use crate::core::timer::Timer;
 use crate::platform::gateway::find as find_gateway;
 use crate::platform::{self, BatteryInfo, QuickAction, Shape, Tile, hotkey, pasteboard, system, window};
 use crate::ui;
@@ -99,6 +102,7 @@ pub enum Msg {
     Pasted(Option<String>),
     ClearNote,
     Timer(TimerMsg),
+    Update(UpdateMsg),
     SystemSnapshot(Option<BatteryInfo>, String),
     RunAction(QuickAction),
     ToggleAwake,
@@ -143,9 +147,10 @@ pub struct Notch {
     summoned: bool,
     pub error: Option<String>,
     pub feedback: Option<String>,
-    pub timer_total: u32,
-    pub timer_left: u32,
-    pub timer_running: bool,
+    pub timer: Timer,
+    /// Counts the starts of the timer.
+    timer_start: u64,
+    pub updates: update::Updates,
     pub note: String,
     pub battery: Option<BatteryInfo>,
     pub clock: String,
@@ -189,9 +194,9 @@ impl Notch {
             summoned: false,
             error: None,
             feedback: None,
-            timer_total: 25 * 60,
-            timer_left: 25 * 60,
-            timer_running: false,
+            timer: Timer::default(),
+            timer_start: 0,
+            updates: update::Updates::default(),
             note: String::new(),
             battery: None,
             clock: "--:--".into(),
@@ -211,8 +216,8 @@ impl Notch {
             ("Question".into(), Rgba::rgba8(255, 159, 10, 255))
         } else if !self.runs.is_empty() {
             (format!("{} running", self.runs.len()), Rgba::rgba8(10, 132, 255, 255))
-        } else if self.timer_running {
-            (platform::format_timer(self.timer_left), GREEN)
+        } else if self.timer.is_running() {
+            (platform::format_timer(self.timer.left), GREEN)
         } else if !self.connected {
             ("Offline".into(), Rgba::rgba8(142, 142, 147, 255))
         } else {
@@ -290,6 +295,7 @@ impl EayApp for Notch {
         let summon_handle = handle.clone();
         hotkey::listen(move || summon_handle.dispatch(Msg::Ask(AskMsg::Summon)));
 
+        update::watch(handle.clone());
         let hover_handle = handle.clone();
         spawn(move || {
             let mut inside = false;
@@ -365,7 +371,7 @@ impl EayApp for Notch {
             Msg::Prefs(msg) => self.update_prefs(msg),
             // Without a Dock icon or a menu this is the only way out.
             Msg::Quit => std::process::exit(0),
-            Msg::Connected(version, waiting) => { self.gateway_connected(version); self.runs.clear(); self.set_waiting(waiting); self.refresh_usage(); self.load_targets(); }
+            Msg::Connected(version, waiting) => { self.gateway_connected(version); self.announce_updates(); self.runs.clear(); self.set_waiting(waiting); self.refresh_usage(); self.load_targets(); }
             Msg::Disconnected(reason, installed) => { self.gateway_lost(reason, installed); self.runs.clear(); self.set_waiting(Waiting::default()); }
             Msg::Gateway(msg) => self.update_gateway(msg),
             Msg::Agents(msg) => self.update_agents(msg),
@@ -389,6 +395,7 @@ impl EayApp for Notch {
             Msg::Pasted(None) => self.error = Some("There is no text on the clipboard".into()),
             Msg::ClearNote => self.note.clear(),
             Msg::Timer(msg) => self.update_timer(msg),
+            Msg::Update(msg) => self.update_updates(msg),
             Msg::SystemSnapshot(batt, clock) => { self.battery = batt; self.clock = clock; }
             Msg::RunAction(action) => {
                 if let Some(handle) = self.handle.clone() {

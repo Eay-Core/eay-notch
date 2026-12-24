@@ -12,6 +12,7 @@ pub use windows::*;
 
 pub mod gateway;
 pub mod hotkey;
+pub mod update;
 
 use std::cell::Cell;
 
