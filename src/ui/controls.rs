@@ -106,14 +106,18 @@ pub fn tile(app: &Notch, arena: &mut UiArena, t: &EayTheme, radius: f32, node: D
 }
 
 /// Paints `color` over the glass behind `node`. A plain blur does not darken a white desktop like
-/// Apple's glass does, so eayui always adds a layer that keeps text easy to read.
+/// Apple's glass does, so there is always a layer that keeps text easy to read.
 pub fn over_glass(app: &Notch, node: DivBuilder, color: Rgba) -> DivBuilder {
     let look = app.prefs.look;
     let paint = look.fill(color, app.prefs.accent.color());
     if !window::EAYUI_GLASS {
         return node.bg(paint);
     }
-    node.bg(color).system_glass(SystemGlass { clear: look.material == Material::Clear, tint: Some(paint) })
+    // Clear glass has 35% of `color`, and the tint covers a part of the rest. For Regular that
+    // makes 50% without any darkness and 70% with the default look.
+    let more = if look.material == Material::Clear { paint.a } else { 0.23 + 0.77 * paint.a };
+    let tint = if paint.a > 0.0 { paint } else { color };
+    node.bg(color).system_glass(SystemGlass::CLEAR.tint(tint.with_alpha(more)))
 }
 
 /// Gives loose content a tile to sit on. On the shared sheet it needs none.

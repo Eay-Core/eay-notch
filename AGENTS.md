@@ -103,7 +103,7 @@ src/
 
 ## Windows
 
-- eayui draws the glass (`EAYUI_GLASS`): `controls::over_glass` marks a node with `system_glass`, which blurs the desktop behind it on Windows 11. A blur alone does not darken a white desktop, so eayui adds a layer of at least 70% (Regular) or 35% (Clear), and `darkness` and `tint` go on top.
+- eayui draws the glass (`EAYUI_GLASS`): `controls::over_glass` marks a node with `system_glass`, which blurs the desktop behind it on Windows 11. A blur alone does not darken a white desktop, so there is always a layer of at least 50% (Regular) or 35% (Clear), and `darkness` and `tint` go on top. The default look needs 70% for readable text on white.
 - Windows 10, and a user who turned transparency effects off, get solid colours. Everything must be readable on them too.
 - The window region in `window.rs` lets clicks around the island through. Without Direct3D 12 the window is opaque, and the region also hides that area, so draw no shadows or glow outside `Shape`.
 - Start programs with `quiet_command`, or a console window flashes up.

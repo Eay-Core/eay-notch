@@ -43,7 +43,7 @@ jobs:
       # With the tests that need a clipboard or a GPU. Nobody else uses this machine.
       - run: cargo test --locked -- --include-ignored
       - run: cargo build --release --locked
-      # Starts the app in front of a page of text, opens the island, then its settings, and keeps
+      # Starts the app in front of a colourful page of text, opens the island, then its settings, and keeps
       # pictures of the screen. Clicks beside the island must reach the page.
       - name: Open the notch
         run: |
@@ -71,7 +71,11 @@ jobs:
             FormBorderStyle = 'None'; StartPosition = 'Manual'; BackColor = 'White'; TopMost = $true
             Bounds = New-Object System.Drawing.Rectangle 0, 0, $screen.Width, 600
           }
-          $page.Controls.Add((New-Object System.Windows.Forms.Label -Property @{ Dock = 'Fill'; Font = 'Arial, 20'; Text = 'The quick brown fox jumps over the lazy dog. ' * 40 }))
+          foreach ($color in 'DeepSkyBlue', 'White', 'OrangeRed') {
+            $page.Controls.Add((New-Object System.Windows.Forms.Label -Property @{
+              Dock = 'Left'; Width = $screen.Width / 3; BackColor = $color; Font = 'Arial, 20'; Text = 'The quick brown fox jumps over the lazy dog. ' * 20
+            }))
+          }
           $page.Show(); $page.Refresh()
           $app = Start-Process target/release/eay-notch.exe -PassThru
           foreach ($step in 'closed', 'open', 'settings') {
