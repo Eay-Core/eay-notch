@@ -43,18 +43,53 @@ jobs:
       # With the tests that need a clipboard or a GPU. Nobody else uses this machine.
       - run: cargo test --locked -- --include-ignored
       - run: cargo build --release --locked
-      # Starts the app, points at the island so that it opens, and keeps a picture of the screen.
+      # Starts the app in front of a colourful page of text, opens the island, then its settings, and keeps
+      # pictures of the screen. Clicks beside the island must reach the page.
       - name: Open the notch
         run: |
+          # Without a graphics card, Windows draws glass solid unless it is told not to.
+          Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1
+          Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\Dwm ForceEffectMode 2 -Type DWord
+          Stop-Process -Name dwm -Force
+          Start-Sleep 3
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Win -Name Api -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+          [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
+          '@ -ReferencedAssemblies System.Drawing.Primitives
+          function At([int]$x, [int]$y) { New-Object System.Drawing.Point $x, $y }
+          function Test-Notch($point) {
+            $owner = [uint32]0
+            [Win.Api]::GetWindowThreadProcessId([Win.Api]::WindowFromPoint($point), [ref]$owner) | Out-Null
+            $owner -eq $app.Id
+          }
           $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $middle = $screen.Width / 2
           $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          $page = New-Object System.Windows.Forms.Form -Property @{
+            FormBorderStyle = 'None'; StartPosition = 'Manual'; BackColor = 'White'; TopMost = $true
+            Bounds = New-Object System.Drawing.Rectangle 0, 0, $screen.Width, 600
+          }
+          foreach ($color in 'DeepSkyBlue', 'White', 'OrangeRed') {
+            $page.Controls.Add((New-Object System.Windows.Forms.Label -Property @{
+              Dock = 'Left'; Width = $screen.Width / 3; BackColor = $color; Font = 'Arial, 20'; Text = 'The quick brown fox jumps over the lazy dog. ' * 20
+            }))
+          }
+          $page.Show(); $page.Refresh()
           $app = Start-Process target/release/eay-notch.exe -PassThru
-          foreach ($step in 'closed', 'open') {
-            Start-Sleep 5
+          foreach ($step in 'closed', 'open', 'settings') {
+            foreach ($i in 1..50) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
             [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $screen.Size)
             $picture.Save("$PWD/target/shots/screen-$step.png")
-            [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ($screen.Width / 2), 1
+            if ($step -eq 'closed') { [System.Windows.Forms.Cursor]::Position = At $middle 1 }
+            if ($step -eq 'open') {
+              if (-not (Test-Notch (At $middle 60))) { throw 'The open panel gets no clicks' }
+              if (Test-Notch (At $middle 460)) { throw 'The notch takes clicks below the panel' }
+              if (Test-Notch (At ($middle - 340) 60)) { throw 'The notch takes clicks beside the panel' }
+              [System.Windows.Forms.Cursor]::Position = At ($middle + 294) 17
+              [Win.Api]::mouse_event(2, 0, 0, 0, 0); [Win.Api]::mouse_event(4, 0, 0, 0, 0)
+            }
           }
           if ($app.HasExited) { throw "eay-notch stopped with exit code $($app.ExitCode)" }
           Stop-Process $app

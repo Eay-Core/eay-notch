@@ -14,7 +14,7 @@ mod usage;
 
 use crate::app::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, SCROLL_BODY, Tab};
 use crate::platform::{PANEL_WIDTH, window};
-use controls::{card, dot, icon, icon_button, note, ring};
+use controls::{card, dot, icon, icon_button, note, over_glass, ring};
 use eayui_components::{AnimateLoop, Easing, IconKind, LoopPreset, ui};
 use eayui_core::{
     AccessRole, Accessible, EayTheme, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap,
@@ -78,10 +78,13 @@ fn surface(app: &Notch, arena: &mut UiArena) -> NodeId {
             .build(arena)
     };
     let radius = app.shape.radius;
-    let theme = div()
-        .h(app.shape.h)
-        .rounded_b(radius)
-        .bg_linear(180.0, paint(colors.top), paint(colors.bottom));
+    let theme = div().h(app.shape.h).rounded_b(radius);
+    // Under the closed island it could not be seen, and would only cost power.
+    let theme = if window::EAYUI_GLASS && app.is_glass() && open > 0.0 {
+        over_glass(app, theme, colors.bottom)
+    } else {
+        theme.bg_linear(180.0, paint(colors.top), paint(colors.bottom))
+    };
     let theme = fill(arena, theme);
     // The scrim covers the light Apple's glass catches on its edge, so draw it again on top.
     let edge = if app.prefs.theme_preset.is_light() { 0.7 } else { app.prefs.look.edge.alpha() };

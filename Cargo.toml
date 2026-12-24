@@ -1,15 +1,15 @@
 [package]
 name = "eay-notch"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "Agentic notch for eay-core on macOS and Windows, built with eayui"
 license = "MIT"
 repository = "https://github.com/Eay-Core/eay-notch"
 
 [dependencies]
-# Pinned: AppHandle and WindowConfig are not in a crates.io release yet (0.21.0 lacks them).
-eayui-core = { git = "https://github.com/Eay-Core/eayui", rev = "a149a18f57e1c6cfb57217d0549841f71b2bbca1" }
-eayui-components = { git = "https://github.com/Eay-Core/eayui", rev = "a149a18f57e1c6cfb57217d0549841f71b2bbca1" }
+# Pinned: glass on Windows is not in a crates.io release yet (0.24.0 lacks it).
+eayui-core = { git = "https://github.com/Eay-Core/eayui", rev = "3d2f43c59d1b9fc9341237aa8c78ddb62e746797" }
+eayui-components = { git = "https://github.com/Eay-Core/eayui", rev = "3d2f43c59d1b9fc9341237aa8c78ddb62e746797" }
 # The version eayui re-exports key types from.
 winit = "0.30"
 serde = { version = "1", features = ["derive"] }

@@ -1,5 +1,4 @@
-//! Windows: overlay window, clipboard, sharing and system calls. The panel is always solid here,
-//! because wgpu cannot show the desktop through a window on Windows.
+//! Windows: overlay window, clipboard, sharing and system calls.
 
 pub mod installer;
 pub mod login;

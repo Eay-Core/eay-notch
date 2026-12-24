@@ -91,7 +91,7 @@ mod tests {
         app.expanded = true;
         app.tab = Tab::Prefs;
         let ui = TestHarness::with_size(app, 660.0, 480.0);
-        let glass = ui.find_by_role_and_label(AccessRole::Switch, "Liquid Glass");
+        let glass = ui.find_by_role_and_label(AccessRole::Switch, crate::platform::window::GLASS_NAME);
         assert_eq!(glass.is_some(), crate::platform::window::has_glass());
         assert!(ui.find_by_role_and_label(AccessRole::Button, "Preview animation").is_some());
         assert!(ui.find_by_role_and_label(AccessRole::Button, "Quit eay-notch").is_some());

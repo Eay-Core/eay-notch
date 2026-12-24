@@ -1,4 +1,4 @@
-//! Windows has no glass to put behind the blocks of the panel.
+//! eayui draws the glass behind the blocks of the panel on Windows.
 
 use crate::platform::{Glass, Tile};
 
