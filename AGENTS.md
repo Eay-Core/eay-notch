@@ -125,9 +125,11 @@ src/
 1. Set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and add a `## [x.y.z]` section to `CHANGELOG.md`.
 2. Merge to `main`, then push the tag `vx.y.z`.
 
-`release.yml` runs CI, the signed, notarized macOS build and the Windows build side by side, publishes the GitHub release, and updates the cask in `nannndev/homebrew-tap`. A tag with a hyphen (`v0.2.0-rc.1`) becomes a prerelease and leaves the cask alone. Run the workflow by hand to get a signed build without publishing.
+`release.yml` waits for the CI run of that commit on `main`, builds for macOS (signed and notarized) and Windows meanwhile, publishes the GitHub release, and updates the cask in `nannndev/homebrew-tap`. A tag with a hyphen (`v0.2.0-rc.1`) becomes a prerelease and leaves the cask alone. Run the workflow by hand to get a signed build without publishing.
 
 ## Verification
+
+A pull request runs CI on Windows only, because macOS runners are often busy. Run the commands below on a Mac before you push; `main` runs both.
 
 Run before finishing any change:
 
