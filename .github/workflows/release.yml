@@ -60,7 +60,7 @@ jobs:
           exit 1
 
   build:
-    name: Build, sign and notarize
+    name: Build for macOS (sign and notarize)
     needs: preflight
     runs-on: macos-26
     timeout-minutes: 60
