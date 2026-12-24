@@ -14,6 +14,7 @@ src/
 │   ├── prefs.rs       # PrefsMsg
 │   ├── shelf.rs       # ShelfMsg: dropped files, clipboard history, sharing
 │   ├── timer.rs       # TimerMsg
+│   ├── update.rs      # UpdateMsg: looks for new versions, says so once, starts the update
 │   └── usage.rs       # UsageMsg: range and data of the Usage tab, subscription limits
 ├── core/              # Pure domain, gateway HTTP/SSE client, persistent prefs
 │   ├── ask.rs         # One task: sends it, reads the answer stream, can hang up
@@ -24,21 +25,25 @@ src/
 │   ├── prefs.rs
 │   ├── shelf.rs       # Clip, Shelf, thumbnails
 │   ├── theme.rs       # Colour themes, accents, translucent colour tokens
+│   ├── timer.rs       # Focus, breaks and rounds, counted from the system clock
 │   └── usage.rs       # Tokens and cost per day, provider, model and app
 ├── platform/          # Operating system integration
 │   ├── mod.rs         # Sizes, shared types, picks macos/ or windows/
 │   ├── gateway.rs     # Finds, installs, starts, restarts and updates eay-gateway
 │   ├── hotkey.rs      # Global shortcut
+│   ├── update.rs      # Newest versions on GitHub, comparing versions
 │   ├── macos/         # AppKit. windows/ has the same files with the same functions (Win32, WinRT)
 │   │   ├── window.rs      # Fixed window, its shape and pointer area. macOS: native Liquid Glass
 │   │   ├── tiles.rs       # One native glass view per block of the panel. Windows: nothing
 │   │   ├── pasteboard.rs  # Watches, reads and writes the clipboard (text, files, images)
 │   │   ├── share.rs       # AirDrop window, or the Windows share window
+│   │   ├── installer.rs   # Replaces and restarts the notch: Homebrew, or the zip on Windows
 │   │   ├── login.rs       # Open at login (SMAppService, or the Run registry key)
 │   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake
 │   └── windows/
 └── ui/                # Pure rendering functions reading `&Notch` snapshots
     ├── mod.rs         # Island surface, compact strip, header with tabs, panel
+    ├── chart.rs       # Tokens per day, with a tooltip
     ├── controls.rs    # Shared tile, card, pill, icon button, segments, field, group
     ├── agents.rs
     ├── ask.rs
@@ -88,6 +93,13 @@ src/
 
 - The gateway asks the providers' own usage pages for them. Load them only while the Usage tab is visible, and never poll in the background.
 - Never show the email address or label of an account: the notch is on screen during calls and recordings.
+
+## Updates
+
+- The app asks GitHub for the newest versions at the start and every six hours, and sends nothing about the user. It never installs anything without a click.
+- An update restarts the gateway or the notch, so its button is off while an agent or an answer is running. Say why next to it: a grey button alone looks broken.
+- A release is on GitHub some minutes before Homebrew has it. Say so instead of "up to date".
+- `elevated`, `surface` and `hover` are white with a low alpha. For something that must cover what is below, such as a tooltip, take the opaque theme colour.
 
 ## Windows
 

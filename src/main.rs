@@ -79,10 +79,10 @@ mod tests {
         app.update(Msg::SelectTab(Tab::Timer));
         assert_eq!(app.tab, Tab::Timer);
         app.update(Msg::Timer(TimerMsg::Preset(1)));
-        assert_eq!(app.timer_left, 60);
-        app.timer_running = true;
-        app.update(Msg::Timer(TimerMsg::Tick));
-        assert_eq!(app.timer_left, 59);
+        assert_eq!(app.timer.left, 60);
+        app.update(Msg::Timer(TimerMsg::Toggle));
+        app.update(Msg::Timer(TimerMsg::Tick(0)));
+        assert!(app.timer.is_running() && app.timer.left == 60, "a tick of an earlier start");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Starts, restarts and updates the `eay-gateway` every eay app on this computer shares.
 //! Everything here blocks; call it off the UI thread.
 
+use super::update::is_newer;
 use minisign_verify::{PublicKey, Signature};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -67,14 +68,18 @@ fn verify(binary: &[u8], signature: &str, key: &str) -> Result<(), String> {
 }
 
 /// Uses the `curl` that comes with macOS and Windows, because this app has no TLS of its own.
-fn download(asset: &str) -> Result<Vec<u8>, String> {
+pub(super) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     let curl = if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         Path::new(&root).join("System32").join("curl.exe")
     } else {
         "/usr/bin/curl".into()
     };
-    output(&curl, &["-fsSL", "--proto", "=https", "--connect-timeout", "15", &format!("{RELEASE}/{asset}")])
+    output(&curl, &[&["--proto", "=https", "--connect-timeout", "15"], args].concat())
+}
+
+fn download(asset: &str) -> Result<Vec<u8>, String> {
+    curl(&["-fsSL", &format!("{RELEASE}/{asset}")])
 }
 
 /// Starts the gateway. It outlives the notch and stops by itself after 30 minutes without
@@ -107,8 +112,8 @@ pub fn start() -> Result<(), String> {
 
 /// Installs the newest version and switches to it. A gateway that did not come from Homebrew does
 /// that itself, and restarts once no agent is working. `running` is the version that answers on
-/// `port` now. Returns what to tell the user.
-pub fn update(running: Option<String>, port: &str) -> Result<String, String> {
+/// `port` now, and `wanted` the newest one, if known. Returns what to tell the user.
+pub fn update(running: Option<String>, wanted: Option<String>, port: &str) -> Result<String, String> {
     let bin = find().ok_or("eay-gateway is not installed")?;
     let brew = bin.with_file_name("brew");
     if !brew.is_file() {
@@ -118,6 +123,10 @@ pub fn update(running: Option<String>, port: &str) -> Result<String, String> {
     run(&brew, &["upgrade", FORMULA])?;
     let version = run(&bin, &["--version"])?;
     let version = version.trim().trim_start_matches("eay-gateway ");
+    if let Some(wanted) = wanted.filter(|w| is_newer(w, version)) {
+        // A release is on GitHub some minutes before Homebrew has it.
+        return Err(format!("Homebrew does not have eay-gateway {wanted} yet. Try again in a few minutes."));
+    }
     if running.as_deref() == Some(version) {
         return Ok(format!("eay-gateway {version} is up to date"));
     }
@@ -178,7 +187,7 @@ fn quiet_command(program: &Path) -> Command {
     command
 }
 
-fn run(program: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn run(program: &Path, args: &[&str]) -> Result<String, String> {
     output(program, args).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 

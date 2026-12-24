@@ -70,7 +70,8 @@ impl Notch {
                 self.error = None;
                 self.feedback = None;
                 let running = self.service.version.clone();
-                self.run(|g| Msg::Gateway(GatewayMsg::Updated(gateway::update(running, g.port()))));
+                let wanted = self.gateway_update().map(String::from);
+                self.run(|g| Msg::Gateway(GatewayMsg::Updated(gateway::update(running, wanted, g.port()))));
             }
             GatewayMsg::Updated(result) => {
                 self.service.busy = None;

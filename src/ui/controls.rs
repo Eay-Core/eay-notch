@@ -6,9 +6,10 @@ use eayui_components::{
     Button, ButtonVariant, ControlSize, Icon, IconKind, TextInput, TextInputStyle, ui,
 };
 use eayui_core::{
-    AccessRole, Accessible, DivBuilder, EayTheme, NodeId, Rgba, Spring, UiArena, div, text_medium,
+    AccessRole, Accessible, DivBuilder, EayTheme, GpuShape, NodeId, Rgba, Spring, UiArena, div, text_medium,
     text_no_wrap,
 };
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 pub fn icon(arena: &mut UiArena, t: &EayTheme, kind: IconKind, size: f32, color: Rgba) -> NodeId {
     Icon::new(kind).size(size).color(color).build(arena, t)
@@ -16,6 +17,15 @@ pub fn icon(arena: &mut UiArena, t: &EayTheme, kind: IconKind, size: f32, color:
 
 pub fn dot(arena: &mut UiArena, color: Rgba, size: f32) -> NodeId {
     div().w(size).h(size).shrink_0().rounded(size / 2.0).bg(color).build(arena)
+}
+
+/// `share` of a circle, clockwise from the top. `hole` is the size of its inside.
+pub fn ring(arena: &mut UiArena, size: f32, hole: f32, color: Rgba, track: Rgba, share: f32) -> NodeId {
+    let parts = [(track, 1.0), (color, share)].map(|(color, share)| {
+        let shape = GpuShape::Arc { inner_ratio: hole, start_rad: -FRAC_PI_2, sweep_rad: TAU * share, gap_px: 0.0, rounded_caps: true };
+        div().absolute().inset_all(0.0).w(size).h(size).bg(color).gpu_shape(shape).build(arena)
+    });
+    div().w(size).h(size).shrink_0().children(parts).build(arena)
 }
 
 pub fn icon_button(

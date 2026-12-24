@@ -10,7 +10,8 @@ An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-
 - **Delegate:** click the notch, type a task and watch the answer as it is written. Pick the agent and the project, ask follow-up questions, or stop it. Tools that write wait for your approval.
 - **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app. It also shows what is left of your subscriptions, such as the 5-hour and weekly limits of Claude and Codex, and when they reset.
 - **Shelf:** drag files onto the notch and send them with AirDrop, or with the share window on Windows. The last 20 copied texts, files and images are there too; click one to copy it again.
-- **Tools:** screenshot, terminal, mute, lock, keep the computer awake, a focus timer and a quick note.
+- **Tools:** screenshot, terminal, mute, lock, keep the computer awake and a quick note.
+- **Timer:** focus sessions with short breaks and a longer rest after four of them.
 
 Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to open the notch with the cursor in the task field. Esc closes it.
 
@@ -30,7 +31,7 @@ Apple Silicon, macOS 13 or newer:
 brew install --cask nannndev/tap/eay-notch
 ```
 
-This also installs `eay-gateway`, which runs the agents. If the notch says it is not connected, open it and press **Start eay-gateway**, or turn on "Start eay-gateway automatically" in Settings. The same place updates the gateway and opens the notch at login. Every eay app on the computer shares that one gateway; it stops by itself after 30 minutes without use.
+This also installs `eay-gateway`, which runs the agents. If the notch says it is not connected, open it and press **Start eay-gateway**, or turn on "Start eay-gateway automatically" in Settings. The same place opens the notch at login, and shows and installs new versions of the notch and the gateway. To know about them, the notch asks GitHub when it starts and every six hours. Every eay app on the computer shares that one gateway; it stops by itself after 30 minutes without use.
 
 Or download the zip from [Releases](https://github.com/Eay-Core/eay-notch/releases) and press **Install eay-gateway** in the notch. The app is signed with a Developer ID and notarized by Apple.
 

@@ -1,6 +1,6 @@
 [package]
 name = "eay-notch"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Agentic notch for eay-core on macOS and Windows, built with eayui"
 license = "MIT"

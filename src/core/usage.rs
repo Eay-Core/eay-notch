@@ -52,11 +52,13 @@ pub struct Usage {
     pub apps: Vec<Share>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Day {
     /// Such as `24 Nov`.
     pub label: String,
     pub tokens: u64,
+    pub requests: u64,
+    pub micros: u64,
 }
 
 /// What one provider, model or app used.
@@ -90,7 +92,12 @@ fn parse(v: &Value, range: Range, today: i64) -> Usage {
         .map(|day| {
             let (date, label) = date(day);
             let found = list("days").iter().find(|d| d["date"] == date.as_str());
-            Day { label, tokens: found.map_or(0, |d| count(&d["input"]) + count(&d["output"])) }
+            found.map_or(Day { label: label.clone(), ..Day::default() }, |d| Day {
+                label,
+                tokens: count(&d["input"]) + count(&d["output"]),
+                requests: count(&d["requests"]),
+                micros: micros(d),
+            })
         })
         .collect();
     let mut usage = Usage { days, ..Usage::default() };
@@ -182,6 +189,7 @@ mod tests {
         let u = parse(&v, Range::Week, 20_454);
         assert_eq!((u.requests, u.tokens, u.cached, u.micros), (5, 110, 40, 501_994));
         assert_eq!(u.days.iter().map(|d| d.tokens).collect::<Vec<_>>(), [0, 0, 0, 0, 100, 0, 10]);
+        assert_eq!((u.days[4].requests, u.days[4].micros), (2, 500_000));
         assert_eq!((u.days[0].label.as_str(), u.days[6].label.as_str()), ("26 Dec", "1 Jan"));
         let names = |all: &[Share]| all.iter().map(|s| (s.name.clone(), s.tokens)).collect::<Vec<_>>();
         assert_eq!(names(&u.providers), [("nvidia".into(), 80), ("claude".into(), 30)]);

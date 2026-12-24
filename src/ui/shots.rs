@@ -1,11 +1,12 @@
 //! Pictures of the panel in its main states, drawn off screen. Look at them after a change:
 //! `cargo test shots -- --ignored` writes them to `target/shots`.
 
-use crate::app::{AgentsMsg, AskMsg, Msg, Notch, Picker, PrefsMsg, ShelfMsg, Tab, UsageMsg};
+use crate::app::{AgentsMsg, AskMsg, Msg, Notch, Picker, PrefsMsg, ShelfMsg, Tab, TimerMsg, UpdateMsg, UsageMsg};
 use crate::core::gateway::{Approval, Event, Gateway, Prompt, Question, Targets, Waiting};
 use crate::core::brand::Brand;
 use crate::core::limits::{Account, Limits, Window};
 use crate::core::shelf::Clip;
+use crate::core::timer::Phase;
 use crate::core::usage::{Day, Range, Share, Usage};
 use crate::platform::{BatteryInfo, CANVAS};
 use eayui_core::headless::{HeadlessRenderer, save_png};
@@ -52,7 +53,7 @@ fn usage(range: Range, days: &[u64]) -> UsageMsg {
         tokens: providers.iter().map(|p| p.tokens).sum(),
         cached: 93_000_000,
         micros: 95_870_000,
-        days: days.iter().zip(1..).map(|(tokens, n)| Day { label: format!("{n} Dec"), tokens: *tokens }).collect(),
+        days: days.iter().zip(1..).map(|(tokens, n)| Day { label: format!("{n} Dec"), tokens: *tokens, requests: 182, micros: 3_190_000 }).collect(),
         providers,
         models: vec![
             share("antigravity", "gemini-3.8-flash-medium", 44_300_000, 6_091_000),
@@ -74,6 +75,12 @@ fn limits() -> UsageMsg {
         account("antigravity", "Free", vec![window("Claude & GPT (Weekly)", 99, 153)]),
     ];
     UsageMsg::Limits(Ok(Limits { accounts, full: ["copilot", "kiro"].map(Brand::of).into(), unknown: vec![Brand::of("cline")] }))
+}
+
+fn week(app: &mut Notch) {
+    app.tab = Tab::Usage;
+    app.update(Msg::Usage(UsageMsg::Range(Range::Week)));
+    app.update(Msg::Usage(usage(Range::Week, &[0, 4_413, 0, 1_400, 0, 3_000, 22_178])));
 }
 
 type Setup = fn(&mut Notch);
@@ -128,7 +135,32 @@ const SCENES: &[(&str, Setup)] = &[
         app.on_file_drop(DroppedFile::from_path_raw("/tmp/plan.pdf".into()), (0.0, 0.0));
         app.update(Msg::Shelf(ShelfMsg::Clipped(Clip::Text("cargo test".into()))));
     }),
+    ("usage-week", week),
+    ("usage-week-hover", week),
     ("timer", |app| app.tab = Tab::Timer),
+    ("timer-running", |app| {
+        app.tab = Tab::Timer;
+        app.timer.done = 2;
+        app.update(Msg::Timer(TimerMsg::Toggle));
+        app.timer.left = 1_000;
+    }),
+    ("timer-closed", |app| {
+        app.expanded = false;
+        app.update(Msg::Timer(TimerMsg::Toggle));
+        app.timer.left = 1_000;
+    }),
+    ("timer-break", |app| {
+        app.tab = Tab::Timer;
+        app.timer.done = 4;
+        app.update(Msg::Timer(TimerMsg::Phase(Phase::LongBreak)));
+    }),
+    ("updates", |app| {
+        app.tab = Tab::Prefs;
+        app.service.installed = true;
+        app.service.version = Some("0.19.0".into());
+        app.update(Msg::Update(UpdateMsg::Checked(Ok(("99.0.0".into(), "0.20.0".into())), false)));
+        busy(app);
+    }),
     ("tools", |app| app.tab = Tab::Tools),
     ("settings", |app| app.tab = Tab::Prefs),
 ];
@@ -155,7 +187,14 @@ fn shots() {
         let mut arena = UiArena::default();
         (arena.viewport_width, arena.viewport_height) = (w, h);
         let root = ui.app().view(&mut arena, &theme);
-        let pixels = gpu.render_scene(&mut arena, &mut text, root, DESKTOP).unwrap();
+        let mut pixels = gpu.render_scene(&mut arena, &mut text, root, DESKTOP).unwrap();
+        if name.ends_with("-hover") {
+            // The layout is known now, so a second frame can react to a pointer over the chart.
+            arena.pointer.pos = Some((w * 0.3, 170.0));
+            arena.clear();
+            let root = ui.app().view(&mut arena, &theme);
+            pixels = gpu.render_scene(&mut arena, &mut text, root, DESKTOP).unwrap();
+        }
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/shots/{name}.png"));
         save_png(&path, gpu.width(), gpu.height(), &pixels).unwrap();
     }
