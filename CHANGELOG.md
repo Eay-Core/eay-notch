@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Added
 
 - Music tab: the song that is playing on a background in the colours of its cover, with a record that slides out of the cover and turns, buttons for pause, next and previous, and a bar to drag to another place in the song. The closed notch shows the cover and moving bars while music plays. On macOS it follows Spotify and Apple Music, on Windows every app that uses the media controls of the system. It is off until you turn it on, because macOS then asks for permission.
