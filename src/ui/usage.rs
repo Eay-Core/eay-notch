@@ -1,16 +1,18 @@
 //! Usage tab: tokens and estimated cost per day, provider, model and app, and what is left of the
 //! subscriptions.
 
-use crate::app::{Msg, Notch, UsageMsg};
+use crate::app::{Calendar as Months, Msg, Notch, Side, UsageMsg};
 use crate::core::brand::Brand;
 use crate::core::limits::{Account, Limits, Window};
-use crate::core::usage::{Range, Share, Usage};
+use crate::core::usage::{Range, Share, Usage, date, day_number, label};
 use crate::ui::chart;
-use crate::ui::controls::{card, segments};
-use eayui_components::ui;
-use eayui_core::{AccessRole, Accessible, EayTheme, ImageFit, ImageId, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap};
+use crate::ui::controls::{card, pill, segments};
+use eayui_components::{Calendar, CalendarDate, CalendarStyle, ui};
+use eayui_core::{AccessRole, Accessible, EayTheme, GpuShape, ImageFit, ImageId, NodeId, Rgba, Spring, UiArena, div, text_medium, text_no_wrap};
+use std::f32::consts::TAU;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const TOKENS: u64 = 0xEA7_2F00;
 const LOGO_IMAGES: u64 = 0xEA7_2000;
 /// Percent left from which a limit is shown in red.
 const LOW: u8 = 15;
@@ -20,27 +22,62 @@ const MAX_APPS: usize = 6;
 pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let c = &t.colors;
     let range = app.usage.range;
-    let ranges = segments(arena, t, 9, &Range::ALL, range, |r| r.label().into(), |r| Msg::Usage(UsageMsg::Range(r)));
+    // The dates do not matter for the choice, so every range of the user's own is the same one.
+    const OWN: Range = Range::Between(0, 0);
+    let own = app.usage.calendar.is_some() || matches!(range, Range::Between(..));
+    let all: Vec<Range> = Range::FIXED.into_iter().chain([OWN]).collect();
+    let choose = |r| Msg::Usage(if r == OWN { UsageMsg::Pick } else { UsageMsg::Range(r) });
+    let ranges = segments(arena, t, 9, &all, if own { OWN } else { range }, |r| r.label().into(), choose);
     let empty = Usage::default();
-    let usage = app.usage.data.as_ref().unwrap_or(&empty);
+    let data = app.usage.data.get(&range);
+    let usage = data.unwrap_or(&empty);
+    let loading = app.usage.loading.contains(&range);
+    // Numbers of another range would be wrong, so there are none until the gateway answers.
+    let waiting = loading && data.is_none();
+    // Counts up from there when they arrive.
+    let tokens = arena.animate_spring_with(TOKENS, usage.tokens as f32, Spring::SMOOTH).max(0.0) as u64;
+    // Not the rounding of a spring that has arrived.
+    let tokens = if tokens.abs_diff(usage.tokens) * 200 < usage.tokens { usage.tokens } else { tokens };
 
     let detail = if !app.connected {
         "Start eay-gateway to see what your apps use.".into()
+    } else if waiting {
+        "Adding up the numbers".into()
+    } else if data.is_none() {
+        "The gateway did not answer. Choose the range again to retry.".into()
     } else if usage.requests == 0 {
         "No requests yet.".into()
     } else {
-        summary(usage)
+        match range {
+            Range::Between(from, to) => format!("{} to {}: {}", label(from), label(to), summary(usage)),
+            _ => summary(usage),
+        }
     };
+    let headline = if waiting {
+        let bone = bone(app, arena, t, 170.0, 24.0, 0.0);
+        div().col().h(36.0).justify_center().child(bone).build(arena)
+    } else {
+        ui!(arena, t => Text(format!("{} tokens", short(tokens)), size: 26.0, weight: SemiBold, color: c.text, no_wrap))
+    };
+    let mut detail = vec![ui!(arena, t => Text(detail, size: t.type_scale.caption, color: c.text_secondary))];
+    if loading && app.connected {
+        detail.push(busy(app, arena, c.accent));
+    }
     let mut parts = vec![ui!(arena, t =>
-        Row(w_full, shrink_0, items_center, justify_between, gap: 12.0, children: [
-            Column(grow: 1.0, min_w: 0.0, gap: 2.0, children: [
-                Text(format!("{} tokens", short(usage.tokens)), size: 26.0, weight: SemiBold, color: c.text, no_wrap),
-                Text(detail, size: t.type_scale.caption, color: c.text_secondary),
+        Column(w_full, shrink_0, gap: 4.0, children: [
+            Row(w_full, items_center, justify_between, gap: 12.0, children: [
+                headline,
+                ranges,
             ]),
-            ranges,
+            Row(items_center, gap: 7.0, children: [for one in detail { one }]),
         ])
     )];
-    if usage.days.len() > 1 && usage.tokens > 0 {
+    if let Some(calendar) = app.usage.calendar {
+        parts.push(months(app, arena, t, calendar));
+    }
+    if waiting && range != Range::Today {
+        parts.push(chart::waiting(app, arena, t));
+    } else if usage.days.len() > 1 && usage.tokens > 0 {
         parts.push(chart::days(app, arena, t, usage));
     }
     let head = ui!(arena, t => Column(w_full, shrink_0, gap: 14.0, children: [for p in parts { p }]));
@@ -51,6 +88,10 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         if !rows.is_empty() {
             cards.push(section(app, arena, t, "Limits", rows));
         }
+    }
+    if waiting {
+        let rows = (1..=3_u8).map(|i| waiting_row(app, arena, t, f32::from(i))).collect();
+        cards.push(section(app, arena, t, "Providers", rows));
     }
     if !usage.providers.is_empty() {
         let mut rows = vec![split(arena, t, usage)];
@@ -70,6 +111,70 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         cards.push(section(app, arena, t, "Apps", rows));
     }
     ui!(arena, t => Column(w_full, gap: 12.0, children: [for one in cards { one }]))
+}
+
+/// Stands in for something that is not there yet, and breathes. `delay` lets it run down the panel.
+fn bone(app: &Notch, arena: &mut UiArena, t: &EayTheme, w: f32, h: f32, delay: f32) -> NodeId {
+    let time = if arena.reduced_motion { 0.0 } else { app.closed.time as f32 % 3_600.0 };
+    let light = 0.5 + 0.5 * (time * 4.0 - delay).sin();
+    div().w(w).h(h).shrink_0().rounded((h / 2.0).min(8.0)).bg(t.colors.text.with_alpha(0.07 + 0.09 * light)).build(arena)
+}
+
+fn waiting_row(app: &Notch, arena: &mut UiArena, t: &EayTheme, delay: f32) -> NodeId {
+    let logo = bone(app, arena, t, 26.0, 26.0, delay);
+    let name = bone(app, arena, t, 150.0 - delay * 22.0, 12.0, delay + 0.4);
+    let tokens = bone(app, arena, t, 96.0, 12.0, delay + 0.8);
+    ui!(arena, t =>
+        Row(w_full, h: 26.0, shrink_0, items_center, justify_between, children: [
+            Row(items_center, gap: 12.0, children: [logo, name]),
+            tokens,
+        ])
+    )
+}
+
+/// A small turning arc: the numbers beside it are being asked for again.
+fn busy(app: &Notch, arena: &mut UiArena, color: Rgba) -> NodeId {
+    let start_rad = (app.closed.time * 1.1).fract() as f32 * TAU;
+    let shape = GpuShape::Arc { inner_ratio: 0.72, start_rad, sweep_rad: TAU * 0.3, gap_px: 0.0, rounded_caps: true };
+    let label = Accessible::new(AccessRole::Image, "Loading");
+    div().w(12.0).h(12.0).shrink_0().bg(color).gpu_shape(shape).accessible(label).build(arena)
+}
+
+/// A calendar for the first day of a range, and one for the last.
+fn months(app: &Notch, arena: &mut UiArena, t: &EayTheme, open: Months) -> NodeId {
+    let on = |day: i64| {
+        let (year, month, day) = date(day);
+        CalendarDate::new(year, month, day)
+    };
+    let clear = t.colors.text.with_alpha(0.0);
+    let both = [(Side::First, "From"), (Side::Last, "To")].map(|(side, name)| {
+        let (year, month) = open.months[side as usize];
+        let first = day_number(year, month, 1);
+        let calendar = Calendar::new(year, month)
+            .cell_size(30.0)
+            .style(CalendarStyle { bg: Some(clear), border: Some(clear), ..CalendarStyle::default() })
+            .selected_date_range(Some((on(open.days[0]), on(open.days[1]))))
+            .max_date(Some(on(app.today)))
+            .today_date(Some(on(app.today)))
+            .on_navigate(Msg::Usage(UsageMsg::Turn(side, -1)), Msg::Usage(UsageMsg::Turn(side, 1)))
+            .on_select_day(move |i| Msg::Usage(UsageMsg::Day(side, first + i as i64)))
+            .build(arena, t);
+        let day = open.days[side as usize];
+        let chosen = format!("{name} {} {}", label(day), date(day).0);
+        ui!(arena, t =>
+            Column(items_center, gap: 2.0, children: [
+                Text(chosen, size: t.type_scale.small, weight: SemiBold, color: t.colors.text, no_wrap),
+                calendar,
+            ])
+        )
+    });
+    let show = pill("Show", true, Msg::Usage(UsageMsg::Show)).build(arena, t);
+    ui!(arena, t =>
+        Column(w_full, shrink_0, items_center, gap: 6.0, children: [
+            Row(gap: 20.0, children: [for month in both { month }]),
+            show,
+        ])
+    )
 }
 
 fn summary(usage: &Usage) -> String {
@@ -206,7 +311,7 @@ fn number(arena: &mut UiArena, t: &EayTheme, text: &str, color: Rgba, width: f32
 }
 
 /// The real logo, or the first letter of a provider without one.
-fn logo(arena: &mut UiArena, t: &EayTheme, brand: &Brand, size: f32) -> NodeId {
+pub fn logo(arena: &mut UiArena, t: &EayTheme, brand: &Brand, size: f32) -> NodeId {
     let tile = div().row().items_center().justify_center().w(size).h(size).shrink_0().rounded(size * 0.24);
     if let Some(logo) = &brand.logo {
         let id = ImageId(LOGO_IMAGES + logo.id);

@@ -14,14 +14,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Lyrics that scroll with the song, from lrclib.net. Click a line to hear it. Off until you turn them on: it sends the title, artist and length of each song there.
 - Tools: switch between light and dark, copy the text in a part of the screen, format copied JSON, remove the formatting of copied text, and copy the IP address of the computer. The tab also shows how busy the processor and memory are and how much disk space is free.
 - GitHub Actions, in the Tools tab: the workflow runs that are not finished, with repository, branch, state and how long they take. Click one to open it on GitHub. It uses the login of the GitHub CLI, or an access token that you enter in the settings and that stays in the keychain of the computer. It looks at the 10 repositories you pushed to last, and at others you add in the settings.
+- Usage for 60 days, for everything there is, and for two days of your own from a calendar. Long ranges show weeks.
+- The Usage tab shows that it is loading, and remembers the numbers of every range, so that going back to one is instant.
+- The closed notch shows who is at work: the logo of each provider in a turning ring, and whether it thinks, writes or uses a tool. When an agent that worked for 30 seconds or more is done, the notch says so for some seconds and sends a notification, which you can turn off. This works for everything that goes through `eay-gateway`, also Claude Code and Codex.
+- A face in the closed notch. It blinks and looks around, watches you when an agent waits, and sleeps while the gateway is off. Beside it the time, the tokens of today and a low or charging battery take turns. Each of them has a switch in the settings.
+- Timer: turn the dial to set any length up to an hour. The glass empties while the time runs, and the tab shows how long you focused today, on the last seven days, and how many days in a row.
+- Shelf: drop files on the AirDrop area to send them right away. Files show a preview and their size. Drag files, copied texts and copied files out of the notch into other apps.
+- Clipboard: cards with previews of images, colours and links, a search, a filter by kind, and a pin for what should stay.
 
 ### Changed
 
+- The Agents tab shows one row for each agent, with its model and how long it has worked, instead of one for every request.
 - Settings have their own window, made of the same glass as the notch, with pages for general settings, appearance, music and updates. Previewing the animation no longer hides them.
 - Uses eayui 0.26, with Geist as the font.
 
 ### Fixed
 
+- A task or index update in eay-core no longer shows as an agent that never finishes.
+- A backslash in the text of a notification on macOS can no longer break it.
 - The settings window has the icon of eay-notch in the Windows taskbar.
 - The panel closes when the pointer leaves it, also while an agent works or waits for you. News that nobody points at close after ten seconds. The closed notch keeps showing "Approve" or "Question".
 

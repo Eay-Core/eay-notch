@@ -136,8 +136,13 @@ fn general(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> Vec<NodeId> {
     behavior.push(toggle(arena, t, &shortcut, p.shortcut, Msg::Prefs(PrefsMsg::Shortcut)));
     let history = Msg::Shelf(ShelfMsg::ToggleHistory);
     behavior.push(toggle(arena, t, "Remember copied items", p.clipboard_history, history));
-    behavior.push(toggle(arena, t, "Show clock", p.show_clock, Msg::Prefs(PrefsMsg::ShowClock)));
-    behavior.push(toggle(arena, t, "Show battery", p.show_battery, Msg::Prefs(PrefsMsg::ShowBattery)));
+    let closed = vec![
+        toggle(arena, t, "Face that blinks and sleeps", p.face, Msg::Prefs(PrefsMsg::Face)),
+        toggle(arena, t, "Show clock", p.show_clock, Msg::Prefs(PrefsMsg::ShowClock)),
+        toggle(arena, t, "Show tokens used today", p.show_tokens, Msg::Prefs(PrefsMsg::ShowTokens)),
+        toggle(arena, t, "Show battery", p.show_battery, Msg::Prefs(PrefsMsg::ShowBattery)),
+        toggle(arena, t, "Tell me when an agent is done", p.tell_done, Msg::Prefs(PrefsMsg::TellDone)),
+    ];
 
     let s = &app.service;
     let startup = vec![
@@ -145,7 +150,7 @@ fn general(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> Vec<NodeId> {
         toggle(arena, t, "Start eay-gateway automatically", p.start_gateway, Msg::Gateway(GatewayMsg::ToggleAutoStart)),
     ];
     let reset = quiet("Reset to defaults", Msg::Prefs(PrefsMsg::Reset)).build(arena, t);
-    vec![section(arena, t, "Behavior", behavior), section(arena, t, "Startup", startup), div().row().child(reset).build(arena)]
+    vec![section(arena, t, "Behavior", behavior), section(arena, t, "Closed notch", closed), section(arena, t, "Startup", startup), div().row().child(reset).build(arena)]
 }
 
 fn appearance(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> Vec<NodeId> {

@@ -3,6 +3,7 @@
 use super::{FIELD_ANSWER, Msg, Notch, Tab};
 use crate::core::gateway::{Event, Question, Waiting};
 use serde_json::{Map, Value, json};
+use std::time::Instant;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum AgentsMsg {
@@ -30,6 +31,7 @@ impl Notch {
                 if event.is_finished() {
                     self.refresh_usage();
                 }
+                self.works.note(&event, Instant::now());
                 self.track(event);
             }
             AgentsMsg::Waiting(waiting) => self.set_waiting(waiting),

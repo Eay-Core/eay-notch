@@ -4,15 +4,15 @@
 
 An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-Core/eay-core), built in Rust with [`eayui`](https://github.com/Eay-Core/eayui).
 
-- **Watch:** the notch shows how many agents are running and what each one is doing.
+- **Watch:** the notch shows which agents are at work, also Claude Code, Codex and others that go through `eay-gateway`, and tells you when one is done.
 - **Approve:** when an agent needs permission to run a tool, the notch opens with the full call and Approve / Deny buttons.
 - **Answer:** when an agent has a question, the notch shows it with the suggested answers and room for your own.
 - **Delegate:** click the notch, type a task and watch the answer as it is written. Pick the agent and the project, ask follow-up questions, or stop it. Tools that write wait for your approval.
-- **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app. It also shows what is left of your subscriptions, such as the 5-hour and weekly limits of Claude and Codex, and when they reset.
-- **Shelf:** drag files onto the notch and send them with AirDrop, or with the share window on Windows. The last 20 copied texts, files and images are there too; click one to copy it again.
+- **Usage:** tokens, requests and estimated cost for today, 7, 30 or 60 days, everything, or two dates of your own, split by provider and model, and with eay-core 0.20 or newer also by app. It also shows what is left of your subscriptions, such as the 5-hour and weekly limits of Claude and Codex, and when they reset.
+- **Shelf:** drop files on the notch to send them with AirDrop, or with the share window on Windows, or keep them there and drag them out later. The last 20 copied texts, files and images are there too, with search and pins; click one to copy it again.
 - **Music:** the song that is playing in Spotify or Apple Music with its cover, buttons and lyrics that follow it. On Windows also from browsers and other players.
 - **Tools:** screenshot, terminal, mute, lock, dark mode, keep the computer awake, copy text from the screen, format JSON, remove formatting, IP address, a quick note, how busy the computer is, and the GitHub Actions that are running.
-- **Timer:** focus sessions with short breaks and a longer rest after four of them.
+- **Timer:** focus sessions with short breaks and a longer rest after four of them. Turn the dial to set the time, and see how much you focused this week.
 
 Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to open the notch with the cursor in the task field. Esc closes it.
 

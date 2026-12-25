@@ -5,6 +5,7 @@ use crate::app::Notch;
 use crate::core::usage::Usage;
 use eayui_components::{Easing, ui};
 use eayui_core::{AccessRole, Accessible, EayTheme, NodeId, UiArena, div, text, text_medium, text_no_wrap};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 
 const PLOT: u64 = 0xEA7_3000;
 const GROW: u64 = 0xEA7_3100;
@@ -21,9 +22,10 @@ pub fn days(app: &Notch, arena: &mut UiArena, t: &EayTheme, usage: &Usage) -> No
     let peak = usage.days.iter().position(|d| d.tokens == most);
     // With room for the label of the highest column under the top line.
     let top = round_up(most + most / 6);
-    // The columns grow when another range is chosen.
-    let prev = arena.transition_keys.insert(GROW, count as u64);
-    if prev.is_some_and(|days| days != count as u64) {
+    // The columns grow when another range is chosen, and when the first numbers arrive.
+    let key = BuildHasherDefault::<DefaultHasher>::default().hash_one(app.usage.range);
+    let prev = arena.transition_keys.insert(GROW, key);
+    if prev.is_some_and(|prev| prev != key) {
         arena.tweens.remove(&GROW);
     }
     let grown = arena.animate_tween_from(GROW, if prev.is_none() { 1.0 } else { 0.0 }, 1.0, 0.45, Easing::EaseOut);
@@ -70,10 +72,11 @@ pub fn days(app: &Notch, arena: &mut UiArena, t: &EayTheme, usage: &Usage) -> No
         let day = &usage.days[i];
         let requests = if day.requests == 1 { "1 request".into() } else { format!("{} requests", short(day.requests)) };
         let detail = cost(day.micros).map_or(requests.clone(), |cost| format!("{requests}, {cost}"));
+        let when = day.until.as_ref().map_or(day.label.clone(), |until| format!("{} to {until}", day.label));
         let tip = ui!(arena, t =>
             Column(w_full, gap: 1.0, children: [
                 Text(format!("{} tokens", short(day.tokens)), size: t.type_scale.small, weight: SemiBold, color: c.text, no_wrap),
-                Text(day.label.as_str(), size: t.type_scale.caption, color: c.text_secondary, no_wrap),
+                Text(when, size: t.type_scale.caption, color: c.text_secondary, no_wrap),
                 Text(detail, size: t.type_scale.caption, color: c.text_secondary, no_wrap),
             ])
         );
@@ -101,14 +104,13 @@ pub fn days(app: &Notch, arena: &mut UiArena, t: &EayTheme, usage: &Usage) -> No
         .into();
     let axis = div().col().w(AXIS).h(HEIGHT + 14.0).shrink_0().items_end().justify_between().children(ticks).build(arena);
 
-    // Counted back from today, so that today always has its label.
+    // Counted back from the end, so that the last one always has its label.
     let every = count.div_ceil(7);
     let labels: Vec<NodeId> = (0..count)
         .rev()
         .step_by(every)
         .map(|i| {
-            let day = if i == count - 1 { "Today" } else { &usage.days[i].label };
-            let label = text(arena, day, if i == count - 1 { c.text } else { c.text_muted }, t.type_scale.caption);
+            let label = text(arena, usage.days[i].label.as_str(), if i == count - 1 { c.text } else { c.text_muted }, t.type_scale.caption);
             let label = text_no_wrap(arena, label);
             // Centred under its column, and wider than it. At the end of a long row it has no room for that.
             let x = if i == count - 1 && count > 7 { -52.0 } else { -30.0 };
@@ -131,6 +133,29 @@ pub fn days(app: &Notch, arena: &mut UiArena, t: &EayTheme, usage: &Usage) -> No
             ]),
         ])
     )
+}
+
+/// Columns that go up and down while the gateway adds up the days. As high as the real chart, so
+/// that nothing jumps when it comes.
+pub fn waiting(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
+    const COLUMNS: u16 = 30;
+    arena.transition_keys.insert(GROW, 0);
+    let time = if arena.reduced_motion { 0.0 } else { app.closed.time as f32 % 3_600.0 };
+    let columns: Vec<NodeId> = (0..COLUMNS)
+        .map(|i| {
+            let wave = 0.5 + 0.5 * (time * 4.0 - f32::from(i) * 0.42).sin();
+            let column = div().w_full().max_w(22.0).h(HEIGHT * (0.12 + 0.5 * wave)).rounded_t(4.0);
+            let column = column.bg(t.colors.accent.with_alpha(0.10 + 0.25 * wave)).build(arena);
+            div().col().grow(1.0).basis_0().h_full().items_center().justify_end().child(column).build(arena)
+        })
+        .collect();
+    let floor = div().absolute().inset(None, Some(0.0), Some(0.0), Some(0.0)).h(1.0).bg(t.colors.border_strong).build(arena);
+    let columns = div().row().w_full().h_full().gap(3.0).children(columns).build(arena);
+    let plot = div().grow(1.0).min_w(0.0).h(HEIGHT + HEADROOM).children([columns, floor]).build(arena);
+    let axis = div().w(AXIS).shrink_0().build(arena);
+    let row = div().row().w_full().gap(10.0).children([axis, plot]).build(arena);
+    // The labels below the real one.
+    div().col().w_full().shrink_0().pb(22.0).child(row).build(arena)
 }
 
 /// The next of 1, 2, 3, 4, 5, 6, 8 or 10 times a power of ten, so that half of it is a round number too.

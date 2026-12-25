@@ -107,7 +107,7 @@ pub(super) fn follow(handle: AppHandle) {
 impl Notch {
     /// The song for the closed notch, while nothing more urgent needs that place.
     pub fn strip_song(&self) -> Option<&Playing> {
-        let busy = self.is_waiting() || !self.runs.is_empty() || self.timer.is_running();
+        let busy = self.is_waiting() || self.is_working() || self.closed.news.is_some() || self.timer.is_running();
         self.music.now.as_ref().filter(|s| s.playing && !busy)
     }
 

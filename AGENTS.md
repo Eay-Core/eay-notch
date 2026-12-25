@@ -10,6 +10,7 @@ src/
 │   ├── actions.rs     # ActionsMsg: workflow runs on GitHub, signing in, repositories
 │   ├── agents.rs      # AgentsMsg: runs, approvals, questions
 │   ├── ask.rs         # AskMsg: tasks, the answer as it is written, agent and project
+│   ├── closed.rs      # ClosedMsg: the clock of the closed notch, news, what takes turns there
 │   ├── gateway.rs     # GatewayMsg: install, start and update the gateway, open at login
 │   ├── island.rs      # Springs, glass, open/close on hover and file drag
 │   ├── music.rs       # MusicMsg: the song, its cover and lyrics, position between two looks
@@ -24,6 +25,7 @@ src/
 │   ├── ask.rs         # One task: sends it, reads the answer stream, can hang up
 │   ├── brand.rs       # Name, logo and colour of a provider, from assets/providers
 │   ├── cover.rs       # Cover of a song, the backdrop and the colour taken from it
+│   ├── focus.rs       # Minutes of focus per day, saved in focus.json
 │   ├── gateway.rs
 │   ├── json.rs        # Formats JSON without changing its values
 │   ├── limits.rs      # What is left of each subscription account
@@ -33,7 +35,8 @@ src/
 │   ├── shelf.rs       # Clip, Shelf, thumbnails
 │   ├── theme.rs       # Colour themes, accents, translucent colour tokens
 │   ├── timer.rs       # Focus, breaks and rounds, counted from the system clock
-│   └── usage.rs       # Tokens and cost per day, provider, model and app
+│   ├── usage.rs       # Ranges, tokens and cost per day, provider, model and app
+│   └── work.rs        # Which agents are at work, made from single requests
 ├── platform/          # Operating system integration
 │   ├── mod.rs         # Sizes, shared types, picks macos/ or windows/
 │   ├── github.rs      # Login (GitHub CLI or token), asking GitHub for workflow runs
@@ -55,8 +58,9 @@ src/
 │   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake, load
 │   └── windows/
 └── ui/                # Pure rendering functions reading `&Notch` snapshots
-    ├── mod.rs         # Island surface, compact strip, header with tabs, panel
+    ├── mod.rs         # Island surface, header with tabs, panel
     ├── chart.rs       # Tokens per day, with a tooltip
+    ├── closed.rs      # The closed notch: logos at work, news, the face
     ├── controls.rs    # Shared tile, card, pill, icon button, segments, field, group
     ├── actions.rs     # Workflow runs. Opens from Tools, the bar has no room for another tab
     ├── agents.rs
@@ -101,6 +105,16 @@ src/
 - Panel height follows the content. A tab returns its content at natural height and must not add its own scroll area.
 - `hide_from_dock` must run before the window exists, or the notch is missing over full-screen apps.
 
+## Closed Notch
+
+- `Notch::step_closed` is its only clock. It beats every 50 ms while something turns on screen, and otherwise sleeps until the next blink or change (`next_change`). Take every movement from `closed.time`, never from `loop_phase` or an endless spring.
+- The face is on screen all day, so it moves in a few pictures (`FACE`), without springs. Idle takes about 2% of a core with it and 1% without, an agent at work about 4%. Measure for more than ten seconds: the first ones after the start are much higher.
+- The wings beside the camera housing are narrow. A test in `ui/closed.rs` measures them with the longest content.
+- `works` is for showing: one entry per agent, across the requests it sends one after the other. `runs` are the single requests that are not answered yet; the updater uses them.
+- An answer that ends with a tool call is not the end: the app runs the tool and goes on. Only an answer that ends with text, and no request in the next four seconds, is "done" (`core/work.rs`).
+- Events name the provider by its alias. Providers with an API key are looked up in `/gateway/providers`, subscriptions in the table in `Gateway::provider_ids`.
+- Never put a prompt or an answer into a notification.
+
 ## Settings Window
 
 - wgpu 27 never frees the layer of a closed window. `platform/macos/layers.rs` adds the missing call; without it every visit to the settings costs 17 MB. A test fails when wgpu changes, because then the file has to go.
@@ -126,6 +140,10 @@ src/
 - Ask GitHub only while the Actions tab is on screen. One look takes a request for each repository, and the user shares 5,000 an hour with their other tools.
 - A token goes to `curl` and `security` through stdin, never as an argument, and never into a log, a message or `prefs.json`.
 - The login of the GitHub CLI comes first. The token in the keychain is for computers without it.
+
+## Usage
+
+- The gateway takes seconds to add up a long range (six for everything, with half a year of data). `UsageTab::data` keeps the answer of each range, and the tab shows `chart::waiting` and `bone` until the first one is there. Never show the numbers of another range meanwhile.
 
 ## Provider Logos
 
@@ -159,7 +177,7 @@ src/
 
 ## Clipboard
 
-- History stays in memory. Never write it to disk, log it, or send it anywhere without a click.
+- History stays in memory, pinned items too. Never write it to disk, log it, or send it anywhere without a click.
 - Keep skipping the `org.nspasteboard` secret types; password managers rely on them.
 - Windows: skip `ExcludeClipboardContentFromMonitorProcessing` and the `CanIncludeInClipboardHistory` format in the same way.
 - Tests use `pasteboardWithUniqueName`, never the real clipboard. Windows has only one, so that test is ignored by default and runs in CI.
@@ -181,7 +199,7 @@ Run before finishing any change:
 wc -l src/*.rs src/*/*.rs src/*/*/*.rs
 cargo test
 cargo clippy --all-targets -- -D warnings
-cargo test shots -- --ignored   # then look at target/shots
+cargo test shots -- --ignored   # then look at target/shots; SHOTS=timer,shelf draws only those
 cargo build --release
 ```
 

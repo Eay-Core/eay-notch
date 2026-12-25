@@ -3,7 +3,10 @@
 use crate::app::{AgentsMsg, FIELD_ANSWER, GatewayMsg, Msg, Notch, Tab};
 use crate::core::gateway::{Approval, Event, Question};
 use crate::ui::controls::{card, field, gateway_action, group, icon, pill, quiet};
-use eayui_components::{IconKind, LoadingDots, ui};
+use crate::core::work::{Work, span};
+use crate::ui::closed::at_work;
+use crate::ui::usage::logo;
+use eayui_components::{IconKind, ui};
 use eayui_core::{EayTheme, NodeId, UiArena, div};
 
 pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
@@ -15,7 +18,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         let reason = format!("{} ({})", app.offline, app.gateway.base_url());
         let body = empty(arena, t, "eay-gateway is not connected", &reason, action);
         items.push(card(app, arena, t, body));
-    } else if !app.is_waiting() && app.runs.is_empty() {
+    } else if !app.is_waiting() && !app.is_working() {
         let action = pill("New task", app.recent_runs.is_empty(), Msg::SelectTab(Tab::Ask)).build(arena, t);
         let body = empty(arena, t, "No agents running", "Approvals and progress show up here.", action);
         items.push(card(app, arena, t, body));
@@ -40,10 +43,8 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         items.push(question(app, arena, t, q));
     }
     let mut activity: Vec<NodeId> = Vec::new();
-    // A run that waits for the user is already shown above.
-    for r in app.runs.iter().filter(|r| !matches!(r.phase.as_str(), "awaiting_approval" | "awaiting_answer")) {
-        let dots = LoadingDots::new().build(arena, t);
-        activity.push(run_row(arena, t, r, dots));
+    for w in &app.works.0 {
+        activity.push(work_row(app, arena, t, w));
     }
 
     if !app.recent_runs.is_empty() {
@@ -57,7 +58,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
                 _ => (IconKind::CircleX, t.colors.danger),
             };
             let mark = icon(arena, t, kind, 15.0, color);
-            activity.push(run_row(arena, t, r, mark));
+            activity.push(recent_row(arena, t, r, mark));
         }
     }
 
@@ -148,12 +149,33 @@ fn approval(app: &Notch, arena: &mut UiArena, t: &EayTheme, a: &Approval) -> Nod
     card(app, arena, t, body)
 }
 
-fn run_row(arena: &mut UiArena, t: &EayTheme, r: &Event, mark: NodeId) -> NodeId {
+/// An agent at work: what it does, with which model, and since when.
+fn work_row(app: &Notch, arena: &mut UiArena, t: &EayTheme, w: &Work) -> NodeId {
+    let mark = at_work(app, arena, t, w.brand.as_ref(), 32.0);
+    let detail = if w.model.is_empty() { w.doing().to_string() } else { format!("{}, {}", w.doing(), w.model) };
     ui!(arena, t =>
-        Row(w_full, shrink_0, gap: 10.0, items_center, children: [
-            Container(w: 28.0, shrink_0, child: mark),
+        Row(w_full, shrink_0, gap: 12.0, items_center, children: [
+            mark,
             Column(grow: 1.0, min_w: 0.0, gap: 1.0, children: [
-                Text(r.agent.as_deref().unwrap_or("Agent"), size: t.type_scale.small, color: t.colors.text),
+                Text(w.name.as_str(), size: t.type_scale.small, weight: SemiBold, color: t.colors.text, max_lines: 1),
+                Text(detail, size: t.type_scale.caption, color: t.colors.text_secondary, max_lines: 1),
+            ]),
+            Text(span(w.lasted()), size: t.type_scale.caption, color: t.colors.text_secondary, no_wrap),
+        ])
+    )
+}
+
+fn recent_row(arena: &mut UiArena, t: &EayTheme, r: &Event, mark: NodeId) -> NodeId {
+    let mark = match &r.brand {
+        Some(brand) => logo(arena, t, brand, 20.0),
+        None => mark,
+    };
+    let name = r.agent.as_deref().or(r.brand.as_ref().map(|b| b.name.as_str())).unwrap_or("Agent");
+    ui!(arena, t =>
+        Row(w_full, shrink_0, gap: 12.0, items_center, children: [
+            Row(w: 32.0, shrink_0, justify_center, children: [mark]),
+            Column(grow: 1.0, min_w: 0.0, gap: 1.0, children: [
+                Text(name, size: t.type_scale.small, color: t.colors.text, max_lines: 1),
                 Text(r.message.as_str(), size: t.type_scale.caption, color: t.colors.text_muted, max_lines: 2),
             ]),
         ])

@@ -75,6 +75,12 @@ pub struct Prefs {
     pub expand_delay_ms: u64,
     pub show_clock: bool,
     pub show_battery: bool,
+    /// Tokens of today in the closed notch.
+    pub show_tokens: bool,
+    /// A face in the closed notch instead of a dot.
+    pub face: bool,
+    /// A notification when an agent is done.
+    pub tell_done: bool,
     pub corner_radius: f64,
     pub theme_preset: ThemePreset,
     pub accent: AccentSwatch,
@@ -116,6 +122,9 @@ impl Default for Prefs {
             expand_delay_ms: if cfg!(windows) { 250 } else { 60 },
             show_clock: true,
             show_battery: true,
+            show_tokens: true,
+            face: true,
+            tell_done: true,
             corner_radius: 22.0,
             theme_preset: ThemePreset::LiquidGlass,
             accent: AccentSwatch::Emerald,

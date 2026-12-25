@@ -4,6 +4,7 @@ mod actions;
 mod agents;
 mod ask;
 mod chart;
+mod closed;
 mod controls;
 mod lyrics;
 mod music;
@@ -21,8 +22,8 @@ pub use settings::view as settings;
 
 use crate::app::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, PrefsMsg, SCROLL_BODY, Tab};
 use crate::platform::{PANEL_WIDTH, window};
-use controls::{card, dot, icon, icon_button, note, over_glass, ring};
-use eayui_components::{AnimateLoop, Easing, IconKind, LoopPreset, ui};
+use controls::{card, dot, icon, icon_button, note, over_glass};
+use eayui_components::{Easing, IconKind, ui};
 use eayui_core::{
     AccessRole, Accessible, EayTheme, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap,
 };
@@ -42,7 +43,7 @@ pub fn root(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
 
     let mut layers = vec![surface(app, arena)];
     if open < 0.5 {
-        layers.push(compact_strip(app, arena, t, 1.0 - open * 2.0));
+        layers.push(closed::strip(app, arena, t, 1.0 - open * 2.0));
     }
     if open > 0.01 {
         layers.push(panel(app, arena, t, app.content_opacity()));
@@ -114,37 +115,6 @@ fn surface(app: &Notch, arena: &mut UiArena) -> NodeId {
         .absolute()
         .inset_all(0.0)
         .children([theme, rim, ink, closed])
-        .build(arena)
-}
-
-fn compact_strip(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId {
-    let (label, color) = app.status();
-    let busy = app.is_waiting() || !app.runs.is_empty() || app.timer.is_running();
-    if let Some(song) = app.strip_song() {
-        return music::strip(app, arena, t, song, opacity);
-    }
-    let light = if app.timer.is_running() && !app.is_waiting() && app.runs.is_empty() {
-        let left = app.timer.left as f32 / app.timer.total.max(1) as f32;
-        ring(arena, 14.0, 0.62, timer::color(app), WHITE.with_alpha(0.2), left)
-    } else {
-        let light = dot(arena, color, 7.0);
-        AnimateLoop::new(light).preset(LoopPreset::Pulse).paused(!busy).build(arena)
-    };
-    let text = text_medium(arena, label.as_str(), WHITE.with_alpha(0.86), t.type_scale.caption);
-    let text = text_no_wrap(arena, text);
-    div()
-        .absolute()
-        .inset(Some(0.0), None, None, Some(0.0))
-        .w(app.shape.w)
-        .h(window::compact().h)
-        .row()
-        .items_center()
-        .justify_between()
-        .px(16.0)
-        .opacity(opacity)
-        .on_click(Msg::Toggle)
-        .accessible(Accessible::new(AccessRole::Button, format!("Open eay-notch, {label}")))
-        .children([light, text])
         .build(arena)
 }
 
@@ -234,7 +204,7 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
 /// Tabs on the left of the hardware notch, status and settings on the right.
 fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let tabs = [
-        (Tab::Agents, IconKind::Bot, "Agents", app.is_waiting() || !app.runs.is_empty()),
+        (Tab::Agents, IconKind::Bot, "Agents", app.is_waiting() || app.is_working()),
         (Tab::Ask, IconKind::MessageCircle, "Ask", app.ask.running.is_some()),
         (Tab::Shelf, IconKind::Inbox, "Shelf", !app.shelf.files.is_empty()),
         (Tab::Timer, IconKind::Timer, "Timer", app.timer.is_running()),
@@ -418,7 +388,7 @@ mod tests {
     #[test]
     fn dropped_files_and_copied_items_show_on_the_shelf() {
         let mut ui = open_on(Tab::Agents);
-        ui.app_mut().on_file_drop(DroppedFile::from_path_raw("/tmp/plan.pdf".into()), (0.0, 0.0));
+        ui.app_mut().on_file_drop_in(None, DroppedFile::from_path_raw("/tmp/plan.pdf".into()), (0.0, 0.0));
         ui.app_mut().update(Msg::Shelf(ShelfMsg::Clipped(Clip::Text("\n  hello\nworld".into()))));
         ui.render();
         for label in [share::LABEL, "Remove plan.pdf", "Copy hello"] {

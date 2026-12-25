@@ -34,8 +34,9 @@ fn parse_pmset(stdout: &str) -> Option<BatteryInfo> {
 
 /// Shows a native macOS notification banner.
 pub fn notify(title: &str, body: &str) {
-    let safe_title = title.replace('"', "'");
-    let safe_body = body.replace('"', "'");
+    // A backslash would let the text end the string and go on as script.
+    let safe = |text: &str| text.replace('"', "'").replace('\\', "/");
+    let (safe_title, safe_body) = (safe(title), safe(body));
     let script = format!("display notification \"{safe_body}\" with title \"{safe_title}\"");
     let _ = Command::new("osascript").args(["-e", &script]).spawn();
 }

@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn updating_is_blocked_while_an_agent_runs() {
-        let running = Event { id: "a".into(), agent: None, phase: "thinking".into(), message: String::new() };
+        let running = Event { id: "a".into(), phase: "thinking".into(), ..Event::default() };
         for (runs, enabled) in [(vec![], true), (vec![running], false)] {
             let mut app = Notch::new(Gateway::new(String::new()));
             (app.page, app.runs) = (Page::Updates, runs);

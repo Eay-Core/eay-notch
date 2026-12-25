@@ -15,6 +15,9 @@ const SPRING_OPEN: u64 = 0xEA7_0004;
 /// How long news stay open that nobody points at.
 const NEWS: Duration = Duration::from_secs(10);
 
+/// How much wider the closed notch is on each side while it has news.
+const NEWS_WING: f32 = 44.0;
+
 impl Notch {
     /// Whether the island is glass, or a solid panel by choice or on older macOS.
     pub fn is_glass(&self) -> bool {
@@ -28,7 +31,8 @@ impl Notch {
 
     /// Whether only a thin handle shows at the edge of the screen.
     pub(super) fn is_tucked(&self) -> bool {
-        let idle = !self.is_waiting() && self.runs.is_empty() && self.ask.running.is_none() && !self.timer.is_running();
+        let quiet = !self.is_waiting() && !self.is_working() && self.closed.news.is_none();
+        let idle = quiet && self.ask.running.is_none() && !self.timer.is_running();
         self.prefs.tuck_away && !window::has_notch() && idle && !self.hovering && !self.files_over
     }
 
@@ -54,9 +58,19 @@ impl Notch {
         self.expanded = expanded;
         if expanded {
             self.opened_at = Instant::now();
+            self.closed.news = None;
             self.refresh_system();
             self.refresh_usage();
         }
+    }
+
+    /// The user opens the panel. If the closed notch just said that an agent is done, they want
+    /// to see that.
+    pub(super) fn open_by_hand(&mut self) {
+        if !self.expanded && self.closed.news.is_some() {
+            self.tab = Tab::Agents;
+        }
+        self.set_expanded(true);
     }
 
     /// Opens the panel for news. If nobody points at it, it closes again by itself.
@@ -81,6 +95,8 @@ impl Notch {
             Shape { w: PANEL_WIDTH, h: self.panel_height, radius: self.prefs.corner_radius as f32 }
         } else if self.is_tucked() {
             HANDLE
+        } else if self.closed.news.is_some() {
+            Shape { w: compact.w + 2.0 * NEWS_WING, ..compact }
         } else {
             compact
         };
@@ -141,7 +157,7 @@ impl Notch {
         let writing = !self.ask.draft.is_empty() || self.replies.iter().any(|r| *r != Reply::default());
         let busy = self.pinned || writing;
         if self.hovering && self.prefs.hover_to_expand {
-            self.set_expanded(true);
+            self.open_by_hand();
         } else if !self.hovering && self.prefs.auto_collapse_on_leave && !busy {
             self.set_expanded(false);
         }

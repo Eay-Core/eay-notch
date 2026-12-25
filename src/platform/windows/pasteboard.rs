@@ -18,7 +18,7 @@ use windows::core::PCWSTR;
 
 const MAX_TEXT: usize = 1 << 20;
 const MAX_IMAGE: usize = 20 << 20;
-const THUMB: u32 = 96;
+const THUMB: u32 = 192;
 
 /// Password managers add one of these. Being there is enough.
 const SECRET_FORMATS: [&str; 2] = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"];

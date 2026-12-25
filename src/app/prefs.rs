@@ -37,6 +37,9 @@ pub enum PrefsMsg {
     CollapseDelay(u64),
     ShowClock,
     ShowBattery,
+    ShowTokens,
+    Face,
+    TellDone,
     Theme(ThemePreset),
     Accent(AccentSwatch),
     LiquidGlass,
@@ -81,6 +84,12 @@ impl Notch {
             PrefsMsg::CollapseDelay(ms) => p.collapse_delay_ms = ms,
             PrefsMsg::ShowClock => p.show_clock = !p.show_clock,
             PrefsMsg::ShowBattery => p.show_battery = !p.show_battery,
+            PrefsMsg::ShowTokens => {
+                p.show_tokens = !p.show_tokens;
+                self.load_tokens();
+            }
+            PrefsMsg::Face => p.face = !p.face,
+            PrefsMsg::TellDone => p.tell_done = !p.tell_done,
             PrefsMsg::Theme(preset) => {
                 p.theme_preset = preset;
                 self.rebuild_theme();

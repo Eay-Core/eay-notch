@@ -12,7 +12,6 @@ use windows::Win32::UI::Shell::IDataTransferManagerInterop;
 use windows::core::{HSTRING, Interface, factory};
 
 pub const LABEL: &str = "Share";
-pub const HINT: &str = "Drop files here to share them";
 
 thread_local! {
     /// Windows asks for the files after the window opens, so the manager has to stay around.

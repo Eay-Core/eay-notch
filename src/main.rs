@@ -29,7 +29,7 @@ mod tests {
             id: id.into(),
             agent: None,
             phase: phase.into(),
-            message: String::new(),
+            ..Event::default()
         }
     }
 
