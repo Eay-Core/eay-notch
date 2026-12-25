@@ -4,7 +4,7 @@
 //! rebuilds, and the native glass view follows the same shape. Main thread only, except
 //! [`is_mouse_inside`].
 
-use crate::platform::{CANVAS, Glass, PILL, Shape, push_shape};
+use crate::platform::{CANVAS, Glass, PILL, SETTINGS_TITLE, Shape, push_shape};
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
 use objc2::MainThreadMarker;
@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSEvent, NSGlassEffectView,
     NSGlassEffectViewStyle, NSMainMenuWindowLevel, NSRunningApplication, NSScreen, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowOrderingMode, NSWorkspace,
+    NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use std::cell::{Cell, OnceCell};
@@ -23,6 +23,7 @@ const WING: f32 = 72.0;
 
 thread_local! {
     static BEFORE: Cell<Option<Retained<NSRunningApplication>>> = const { Cell::new(None) };
+    static WINDOW: OnceCell<Retained<NSWindow>> = const { OnceCell::new() };
     static GLASS: OnceCell<Retained<NSGlassEffectView>> = const { OnceCell::new() };
 }
 
@@ -71,10 +72,44 @@ pub fn has_glass() -> bool {
     AnyClass::get(c"NSGlassEffectView").is_some()
 }
 
+/// Height of the title bar, which lies over the content of the settings window.
+pub const TITLE_BAR: f32 = 32.0;
+/// Corner radius of the settings window, so that the edge of its glass follows it.
+pub const CORNER: f32 = 16.0;
+
+/// The notch. The settings window comes later, so the first window is remembered.
 pub(super) fn window() -> Option<Retained<NSWindow>> {
-    NSApplication::sharedApplication(MainThreadMarker::new()?)
-        .windows()
-        .firstObject()
+    let first = NSApplication::sharedApplication(MainThreadMarker::new()?).windows().firstObject()?;
+    Some(WINDOW.with(|w| w.get_or_init(|| first).clone()))
+}
+
+/// Brings the settings window forward, with its content and glass up to the top edge.
+pub fn raise_settings(dark: bool) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    if let Some(win) = app.windows().iter().find(|w| w.title().to_string() == SETTINGS_TITLE) {
+        win.setAppearance(appearance(dark).as_deref());
+        if !win.titlebarAppearsTransparent() {
+            win.setTitlebarAppearsTransparent(true);
+            win.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+            win.setStyleMask(win.styleMask() | NSWindowStyleMask::FullSizeContentView);
+            // A new style takes the keyboard away from the content.
+            win.makeFirstResponder(win.contentView().as_deref().map(|v| &**v));
+        }
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+        win.makeKeyAndOrderFront(None);
+        if let Some(view) = win.contentView() {
+            super::layers::free_when_closed(&view);
+        }
+    }
+}
+
+fn appearance(dark: bool) -> Option<Retained<NSAppearance>> {
+    // SAFETY: immutable constants exported by AppKit.
+    NSAppearance::appearanceNamed(unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } })
 }
 
 /// Removes the Dock icon. Must run before the window is created: macOS never adds a window to
@@ -173,15 +208,7 @@ pub(super) fn apply(view: &NSGlassEffectView, g: Glass) {
     } else {
         NSGlassEffectViewStyle::Regular
     });
-    // SAFETY: immutable constants exported by AppKit.
-    let name = unsafe {
-        if g.dark {
-            NSAppearanceNameDarkAqua
-        } else {
-            NSAppearanceNameAqua
-        }
-    };
-    view.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    view.setAppearance(appearance(g.dark).as_deref());
 }
 
 /// Moves the glass and the pointer area to `shape`. Called every frame while it animates.

@@ -1,8 +1,11 @@
 //! Windows: overlay window, clipboard, sharing and system calls.
 
 pub mod installer;
+pub mod keychain;
 pub mod login;
+pub mod ocr;
 pub mod pasteboard;
+pub mod player;
 pub mod share;
 pub mod system;
 pub mod tiles;

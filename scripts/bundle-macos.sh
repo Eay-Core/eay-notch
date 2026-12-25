@@ -29,7 +29,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET}</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>eay-notch asks System Events to lock the screen.</string>
+  <key>NSAppleEventsUsageDescription</key><string>eay-notch shows and controls the song in Spotify or Music, and asks System Events to lock the screen or switch dark mode.</string>
 </dict>
 </plist>
 PLIST

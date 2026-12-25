@@ -3,6 +3,7 @@
 
 use super::update::is_newer;
 use minisign_verify::{PublicKey, Signature};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -16,9 +17,14 @@ const RELEASE_KEY: &str = "RWRAoxzEO1JqgJDey3D2yXuKIwrvPMzlHSQzIDwUKMQtCBs0OhQDb
 /// The installed `eay-gateway`. An app opened from Finder has a bare PATH, so Homebrew's folders
 /// are looked at too, and then the folder every eay app installs it to.
 pub fn find() -> Option<PathBuf> {
+    find_in(program_dirs(), std::env::home_dir())
+}
+
+/// Where programs of the user are.
+pub(super) fn program_dirs() -> impl Iterator<Item = PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let brew: &[&str] = if cfg!(windows) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin"] };
-    find_in(std::env::split_paths(&path).chain(brew.iter().map(PathBuf::from)), std::env::home_dir())
+    std::env::split_paths(&path).chain(brew.iter().map(PathBuf::from)).collect::<Vec<_>>().into_iter()
 }
 
 fn find_in(dirs: impl Iterator<Item = PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
@@ -68,14 +74,19 @@ fn verify(binary: &[u8], signature: &str, key: &str) -> Result<(), String> {
 }
 
 /// Uses the `curl` that comes with macOS and Windows, because this app has no TLS of its own.
-pub(super) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
+pub(in crate::platform) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
+    curl_with(args, "")
+}
+
+/// `input` is for `-K -`: options that other programs must not see.
+pub(super) fn curl_with(args: &[&str], input: &str) -> Result<Vec<u8>, String> {
     let curl = if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         Path::new(&root).join("System32").join("curl.exe")
     } else {
         "/usr/bin/curl".into()
     };
-    output(&curl, &[&["--proto", "=https", "--connect-timeout", "15"], args].concat())
+    feed(&curl, &[&["--proto", "=https", "--connect-timeout", "15"], args].concat(), input)
 }
 
 fn download(asset: &str) -> Result<Vec<u8>, String> {
@@ -188,11 +199,24 @@ fn quiet_command(program: &Path) -> Command {
 }
 
 pub(super) fn run(program: &Path, args: &[&str]) -> Result<String, String> {
-    output(program, args).map(|out| String::from_utf8_lossy(&out).into_owned())
+    feed(program, args, "").map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
-fn output(program: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = quiet_command(program).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+/// Runs a program with `input` as its stdin, and returns what it writes.
+pub(super) fn feed(program: &Path, args: &[&str], input: &str) -> Result<Vec<u8>, String> {
+    let mut command = quiet_command(program);
+    let mut child = command
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A program that ended early says why itself.
+        let _ = stdin.write_all(input.as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if out.status.success() {
         return Ok(out.stdout);
     }

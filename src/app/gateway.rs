@@ -109,7 +109,7 @@ impl Notch {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Tab;
+    use super::super::Page;
     use super::*;
     use crate::core::gateway::{Event, Gateway};
     use eayui_core::{AccessRole, EayApp, TestHarness};
@@ -143,12 +143,12 @@ mod tests {
 
     #[test]
     fn updating_is_blocked_while_an_agent_runs() {
-        let running = Event { id: "a".into(), agent: None, phase: "thinking".into(), message: String::new() };
+        let running = Event { id: "a".into(), phase: "thinking".into(), ..Event::default() };
         for (runs, enabled) in [(vec![], true), (vec![running], false)] {
             let mut app = Notch::new(Gateway::new(String::new()));
-            (app.expanded, app.tab, app.runs) = (true, Tab::Prefs, runs);
+            (app.page, app.runs) = (Page::Updates, runs);
             app.update(Msg::Gateway(GatewayMsg::Checked(true, false)));
-            let ui = TestHarness::with_size(app, 660.0, 480.0);
+            let ui = crate::ui::alone(app);
             let button = ui.find_by_role_and_label(AccessRole::Button, "Update").unwrap();
             assert_eq!(ui.arena().nodes[button].on_click.is_some(), enabled);
         }

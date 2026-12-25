@@ -8,7 +8,6 @@ use objc2_foundation::{NSArray, NSString, NSURL};
 use std::path::PathBuf;
 
 pub const LABEL: &str = "AirDrop";
-pub const HINT: &str = "Drop files here to AirDrop them";
 
 /// Opens the system's AirDrop window for `files`, where the user picks who receives them.
 pub fn send(files: &[PathBuf]) -> Result<(), String> {

@@ -1,7 +1,7 @@
 //! Lightweight macOS system helpers for the notch Tools & Timer tabs.
 //! All shell calls are run off the UI thread.
 
-use crate::platform::{BatteryInfo, QuickAction};
+use crate::platform::{BatteryInfo, Load, QuickAction};
 use std::process::{Child, Command};
 use std::sync::Mutex;
 
@@ -34,10 +34,17 @@ fn parse_pmset(stdout: &str) -> Option<BatteryInfo> {
 
 /// Shows a native macOS notification banner.
 pub fn notify(title: &str, body: &str) {
-    let safe_title = title.replace('"', "'");
-    let safe_body = body.replace('"', "'");
+    // A backslash would let the text end the string and go on as script.
+    let safe = |text: &str| text.replace('"', "'").replace('\\', "/");
+    let (safe_title, safe_body) = (safe(title), safe(body));
     let script = format!("display notification \"{safe_body}\" with title \"{safe_title}\"");
     let _ = Command::new("osascript").args(["-e", &script]).spawn();
+}
+
+/// Opens a web page in the browser.
+pub fn open_url(url: &str) -> Result<(), String> {
+    let status = Command::new("open").arg(url).status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err("The browser did not open".into()) }
 }
 
 /// Executes a quick system action in the background.
@@ -77,7 +84,44 @@ pub fn run_quick_action(action: QuickAction) -> Result<String, String> {
                 .map_err(|e| e.to_string())?;
             Ok("Screen locked".into())
         }
+        QuickAction::DarkMode => {
+            let script = "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode";
+            let out = Command::new("osascript").args(["-e", script]).output().map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err("Allow eay-notch to control System Events in System Settings, Privacy & Security, Automation.".into());
+            }
+            Ok("Switched between light and dark".into())
+        }
     }
+}
+
+/// How busy the Mac is. Takes a second.
+pub fn read_load() -> Load {
+    let run = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).output().map(|o| o.stdout).unwrap_or_default();
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    Load {
+        cpu: parse_cpu(&run("iostat", &["-n", "0", "-c", "2", "-w", "1"])).unwrap_or(0),
+        memory: parse_memory(&run("memory_pressure", &["-Q"])).unwrap_or(0),
+        free_gb: parse_free(&run("df", &["-k", "/System/Volumes/Data"])).unwrap_or(0),
+    }
+}
+
+/// The last line is the last second: user, system and idle time in percent.
+fn parse_cpu(out: &str) -> Option<u8> {
+    let idle: u8 = out.lines().last()?.split_whitespace().nth(2)?.parse().ok()?;
+    100_u8.checked_sub(idle)
+}
+
+fn parse_memory(out: &str) -> Option<u8> {
+    let free: u8 = out.lines().find_map(|l| l.strip_prefix("System-wide memory free percentage:"))?.trim().trim_end_matches('%').parse().ok()?;
+    100_u8.checked_sub(free)
+}
+
+fn parse_free(out: &str) -> Option<u32> {
+    let kib: u64 = out.lines().nth(1)?.split_whitespace().nth(3)?.parse().ok()?;
+    u32::try_from(kib * 1_024 / 1_000_000_000).ok()
 }
 
 /// Keeps the Mac and its display awake until turned off or until this app ends.
@@ -123,6 +167,15 @@ mod tests {
         let info2 = parse_pmset(ac).unwrap();
         assert_eq!(info2.percent, 96);
         assert!(info2.charging);
+    }
+
+    #[test]
+    fn reads_how_busy_the_mac_is() {
+        assert_eq!(parse_cpu("      cpu    load average\n us sy id   1m   5m   15m\n 24 17 58  33.54 29.14 21.56\n 19 11 70  33.54 29.14 21.56\n"), Some(30));
+        assert_eq!(parse_memory("The system has 8589934592\nSystem-wide memory free percentage: 36%\n"), Some(64));
+        let df = "Filesystem 1024-blocks Used Available Capacity\n/dev/disk3s1 482797652 434789464 21294904 96% 4319001 212949040 2% /System/Volumes/Data\n";
+        assert_eq!(parse_free(df), Some(21));
+        assert_ne!(read_load().free_gb, 0);
     }
 
     #[test]

@@ -96,8 +96,8 @@ fn title(id: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
-/// The hue that covers most of the logo, bright enough to see on a dark panel.
-fn main_color(pixels: &[u8]) -> Option<[u8; 3]> {
+/// The hue that covers most of the picture, bright enough to see on a dark panel.
+pub fn main_color(pixels: &[u8]) -> Option<[u8; 3]> {
     const HUES: usize = 12;
     // Sum of red, green and blue, and the weight of all pixels in that part of the colour wheel.
     let mut found = [[0.0_f32; 4]; HUES];

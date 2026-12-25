@@ -8,6 +8,12 @@ use eayui_core::{UiArena, spawn};
 /// Answers kept, and sent along as the conversation so far.
 const MAX_HISTORY: usize = 8;
 
+pub const QUICK_PROMPTS: &[(&str, &str)] = &[
+    ("Repo status", "Give a short status check on the current project."),
+    ("Summarize diff", "Summarize the most recent changes concisely."),
+    ("Find risks", "Point out any likely bugs or risks to double check."),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Picker {
     Agent,
@@ -73,8 +79,7 @@ impl Notch {
                 if self.ask.running.as_ref().is_some_and(|r| r.id == id) {
                     self.finish_task();
                     self.error = result.err();
-                    self.tab = Tab::Ask;
-                    self.set_expanded(true);
+                    self.open_for_news(Tab::Ask);
                 }
             }
             AskMsg::Stop => {

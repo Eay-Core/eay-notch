@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const MAX_TEXT: usize = 1 << 20;
 const MAX_IMAGE: usize = 20 << 20;
-const THUMB: u32 = 96;
+const THUMB: u32 = 192;
 
 /// Password managers mark what they copy with these. See <https://nspasteboard.org>.
 const SECRET_TYPES: [&str; 2] = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"];

@@ -1,10 +1,14 @@
 //! Pure UI view layer. Every function reads `&Notch` snapshots — no IO or network calls here.
 
+mod actions;
 mod agents;
 mod ask;
 mod chart;
+mod closed;
 mod controls;
-mod prefs;
+mod lyrics;
+mod music;
+mod settings;
 mod shelf;
 #[cfg(test)]
 mod shots;
@@ -12,10 +16,14 @@ mod timer;
 mod tools;
 mod usage;
 
-use crate::app::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, SCROLL_BODY, Tab};
+#[cfg(test)]
+pub use settings::alone;
+pub use settings::view as settings;
+
+use crate::app::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, PrefsMsg, SCROLL_BODY, Tab};
 use crate::platform::{PANEL_WIDTH, window};
-use controls::{card, dot, icon, icon_button, note, over_glass, ring};
-use eayui_components::{AnimateLoop, Easing, IconKind, LoopPreset, ui};
+use controls::{card, dot, icon, icon_button, note, over_glass};
+use eayui_components::{Easing, IconKind, ui};
 use eayui_core::{
     AccessRole, Accessible, EayTheme, NodeId, Rgba, UiArena, div, text_medium, text_no_wrap,
 };
@@ -35,7 +43,7 @@ pub fn root(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
 
     let mut layers = vec![surface(app, arena)];
     if open < 0.5 {
-        layers.push(compact_strip(app, arena, t, 1.0 - open * 2.0));
+        layers.push(closed::strip(app, arena, t, 1.0 - open * 2.0));
     }
     if open > 0.01 {
         layers.push(panel(app, arena, t, app.content_opacity()));
@@ -110,35 +118,6 @@ fn surface(app: &Notch, arena: &mut UiArena) -> NodeId {
         .build(arena)
 }
 
-fn compact_strip(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId {
-    let (label, color) = app.status();
-    let busy = app.is_waiting() || !app.runs.is_empty() || app.timer.is_running();
-    // The timer only has its place here while nothing more urgent does.
-    let light = if app.timer.is_running() && !app.is_waiting() && app.runs.is_empty() {
-        let left = app.timer.left as f32 / app.timer.total.max(1) as f32;
-        ring(arena, 14.0, 0.62, timer::color(app), WHITE.with_alpha(0.2), left)
-    } else {
-        let light = dot(arena, color, 7.0);
-        AnimateLoop::new(light).preset(LoopPreset::Pulse).paused(!busy).build(arena)
-    };
-    let text = text_medium(arena, label.as_str(), WHITE.with_alpha(0.86), t.type_scale.caption);
-    let text = text_no_wrap(arena, text);
-    div()
-        .absolute()
-        .inset(Some(0.0), None, None, Some(0.0))
-        .w(app.shape.w)
-        .h(window::compact().h)
-        .row()
-        .items_center()
-        .justify_between()
-        .px(16.0)
-        .opacity(opacity)
-        .on_click(Msg::Toggle)
-        .accessible(Accessible::new(AccessRole::Button, format!("Open eay-notch, {label}")))
-        .children([light, text])
-        .build(arena)
-}
-
 /// Open panel, laid out at its final size so nothing reflows while the island moves.
 fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId {
     let header = header(app, arena, t);
@@ -148,7 +127,8 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
         Tab::Shelf => (shelf::view(app, arena, t), None),
         Tab::Timer => (timer::view(app, arena, t), None),
         Tab::Tools => (tools::view(app, arena, t), None),
-        Tab::Prefs => (prefs::view(app, arena, t), None),
+        Tab::Actions => (actions::view(app, arena, t), None),
+        Tab::Music => (music::view(app, arena, t), None),
         Tab::Usage => (usage::view(app, arena, t), None),
     };
     let key = app.tab.key();
@@ -168,8 +148,6 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
         let line = note(arena, t, IconKind::Check, feedback, t.colors.text_secondary);
         notes.push(card(app, arena, t, line));
     }
-    // Settings is longer than the panel, so a message at its end would be out of sight.
-    let footer = if app.tab == Tab::Prefs { notes.pop() } else { footer };
     // Tiles line up with the bar above them. A shared sheet needs a margin instead.
     let (side, bottom) = if app.is_tiled() { (0.0, 0.0) } else { (18.0, 16.0) };
     let content = div()
@@ -226,11 +204,11 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
 /// Tabs on the left of the hardware notch, status and settings on the right.
 fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     let tabs = [
-        (Tab::Agents, IconKind::Bot, "Agents", app.is_waiting() || !app.runs.is_empty()),
+        (Tab::Agents, IconKind::Bot, "Agents", app.is_waiting() || app.is_working()),
         (Tab::Ask, IconKind::MessageCircle, "Ask", app.ask.running.is_some()),
         (Tab::Shelf, IconKind::Inbox, "Shelf", !app.shelf.files.is_empty()),
         (Tab::Timer, IconKind::Timer, "Timer", app.timer.is_running()),
-        (Tab::Tools, IconKind::Wrench, "Tools", app.awake),
+        (Tab::Tools, IconKind::Wrench, "Tools", app.tools.awake),
     ]
     .map(|(tab, kind, label, live)| tab_button(app, arena, t, tab, kind, label, live));
     let tabs = div()
@@ -255,12 +233,17 @@ fn header(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
             ])
         ));
     }
-    // Not with the other tabs: a sixth one would reach under the hardware notch.
-    right.push(tab_button(app, arena, t, Tab::Usage, IconKind::ChartColumn, "Usage", false));
+    // Not with the other tabs: a sixth one would reach under the hardware notch. For the same
+    // reason these two show no label.
+    for (tab, kind, label) in [(Tab::Music, IconKind::Music, "Music"), (Tab::Usage, IconKind::ChartColumn, "Usage")] {
+        let on = app.tab == tab;
+        let button = header_button(arena, t, kind, label, on, Msg::SelectTab(tab));
+        arena.set_accessible(button, Accessible::new(AccessRole::Tab, label).selected(on));
+        right.push(button);
+    }
     let pin_label = if app.pinned { "Let the panel close" } else { "Keep the panel open" };
     right.push(header_button(arena, t, IconKind::Pin, pin_label, app.pinned, Msg::TogglePin));
-    let settings = Msg::SelectTab(Tab::Prefs);
-    let mut button = vec![header_button(arena, t, IconKind::Sliders, "Settings", app.tab == Tab::Prefs, settings)];
+    let mut button = vec![header_button(arena, t, IconKind::Settings, "Settings", false, Msg::Prefs(PrefsMsg::Open))];
     if app.notch_update().or(app.gateway_update()).is_some() {
         let mark = dot(arena, UPDATE, 7.0);
         button.push(div().absolute().inset(Some(2.0), Some(2.0), None, None).child(mark).build(arena));
@@ -306,7 +289,7 @@ fn tab_button(
     label: &str,
     live: bool,
 ) -> NodeId {
-    let active = app.tab == tab;
+    let active = app.tab == tab || (tab == Tab::Tools && app.tab == Tab::Actions);
     let color = if active { WHITE } else { WHITE.with_alpha(0.66) };
     let mut children = vec![icon(arena, t, kind, 15.0, color)];
     if active {
@@ -338,7 +321,8 @@ fn tab_button(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::ShelfMsg;
+    use crate::app::{ActionsMsg, Page, ShelfMsg};
+    use crate::platform::github::{Found, Login};
     use crate::core::gateway::Gateway;
     use crate::core::look::{GlassLayout, tile_radius};
     use crate::core::shelf::Clip;
@@ -359,7 +343,7 @@ mod tests {
 
     #[test]
     fn tabs_never_reach_under_the_hardware_notch() {
-        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Prefs] {
+        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Music, Tab::Actions] {
             let ui = open_on(tab);
             let last = ui.find_by_role_and_label(AccessRole::Tab, "Tools").unwrap();
             let b = ui.node_bounds(last).unwrap();
@@ -374,7 +358,7 @@ mod tests {
 
     #[test]
     fn tiles_layout_gives_every_tab_glass_to_sit_on() {
-        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Prefs] {
+        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Music, Tab::Actions] {
             let mut ui = open_on(tab);
             let tiles = |ui: &TestHarness<Notch>| {
                 ui.arena().pointer.tracked_rects.keys().filter(|k| tile_radius(**k).is_some()).count()
@@ -387,9 +371,24 @@ mod tests {
     }
 
     #[test]
+    fn workflow_runs_open_from_tools_and_ask_for_a_login() {
+        let mut ui = open_on(Tab::Tools);
+        assert!(ui.click("GitHub Actions"));
+        assert_eq!(ui.app().tab, Tab::Actions);
+        let out = Found { login: Login::Out, runs: Vec::new(), hidden: Vec::new() };
+        // An answer from before the login changed.
+        ui.app_mut().update(Msg::Actions(ActionsMsg::Found(9, Ok(out.clone()))));
+        assert!(ui.app().actions.found.is_none());
+        ui.app_mut().update(Msg::Actions(ActionsMsg::Found(0, Ok(out))));
+        ui.render();
+        assert!(ui.click("Sign in"));
+        assert!(ui.app().page == Page::GitHub);
+    }
+
+    #[test]
     fn dropped_files_and_copied_items_show_on_the_shelf() {
         let mut ui = open_on(Tab::Agents);
-        ui.app_mut().on_file_drop(DroppedFile::from_path_raw("/tmp/plan.pdf".into()), (0.0, 0.0));
+        ui.app_mut().on_file_drop_in(None, DroppedFile::from_path_raw("/tmp/plan.pdf".into()), (0.0, 0.0));
         ui.app_mut().update(Msg::Shelf(ShelfMsg::Clipped(Clip::Text("\n  hello\nworld".into()))));
         ui.render();
         for label in [share::LABEL, "Remove plan.pdf", "Copy hello"] {

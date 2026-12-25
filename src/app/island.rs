@@ -1,6 +1,6 @@
 //! How the island moves: springs, glass, opening and closing on hover.
 
-use super::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, Tab};
+use super::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, Reply, Tab};
 use crate::core::look::{GlassLayout, Material, tile_radius};
 use crate::platform::{self, HANDLE, PANEL_MAX_HEIGHT, PANEL_WIDTH, Shape, Tile, tiles, window};
 use eayui_core::{UiArena, spawn};
@@ -11,6 +11,12 @@ const SPRING_W: u64 = 0xEA7_0001;
 const SPRING_H: u64 = 0xEA7_0002;
 const SPRING_RADIUS: u64 = 0xEA7_0003;
 const SPRING_OPEN: u64 = 0xEA7_0004;
+
+/// How long news stay open that nobody points at.
+const NEWS: Duration = Duration::from_secs(10);
+
+/// How much wider the closed notch is on each side while it has news.
+const NEWS_WING: f32 = 44.0;
 
 impl Notch {
     /// Whether the island is glass, or a solid panel by choice or on older macOS.
@@ -24,8 +30,9 @@ impl Notch {
     }
 
     /// Whether only a thin handle shows at the edge of the screen.
-    fn is_tucked(&self) -> bool {
-        let idle = !self.is_waiting() && self.runs.is_empty() && self.ask.running.is_none() && !self.timer.is_running();
+    pub(super) fn is_tucked(&self) -> bool {
+        let quiet = !self.is_waiting() && !self.is_working() && self.closed.news.is_none();
+        let idle = quiet && self.ask.running.is_none() && !self.timer.is_running();
         self.prefs.tuck_away && !window::has_notch() && idle && !self.hovering && !self.files_over
     }
 
@@ -51,8 +58,28 @@ impl Notch {
         self.expanded = expanded;
         if expanded {
             self.opened_at = Instant::now();
+            self.closed.news = None;
             self.refresh_system();
             self.refresh_usage();
+        }
+    }
+
+    /// The user opens the panel. If the closed notch just said that an agent is done, they want
+    /// to see that.
+    pub(super) fn open_by_hand(&mut self) {
+        if !self.expanded && self.closed.news.is_some() {
+            self.tab = Tab::Agents;
+        }
+        self.set_expanded(true);
+    }
+
+    /// Opens the panel for news. If nobody points at it, it closes again by itself.
+    pub(super) fn open_for_news(&mut self, tab: Tab) {
+        self.tab = tab;
+        if !self.expanded {
+            self.set_expanded(true);
+            self.hover_gen += 1;
+            self.later(NEWS, Msg::HoverSettled(self.hover_gen));
         }
     }
 
@@ -68,6 +95,8 @@ impl Notch {
             Shape { w: PANEL_WIDTH, h: self.panel_height, radius: self.prefs.corner_radius as f32 }
         } else if self.is_tucked() {
             HANDLE
+        } else if self.closed.news.is_some() {
+            Shape { w: compact.w + 2.0 * NEWS_WING, ..compact }
         } else {
             compact
         };
@@ -123,10 +152,12 @@ impl Notch {
     }
 
     pub(super) fn hover_settled(&mut self) {
-        // Never take the panel away from someone who still has something to do in it.
-        let busy = self.pinned || self.ask.running.is_some() || self.is_waiting() || !self.ask.draft.is_empty();
+        // Never take the panel away from someone who is writing. Everything else goes on without it,
+        // and the closed notch says what runs or waits.
+        let writing = !self.ask.draft.is_empty() || self.replies.iter().any(|r| *r != Reply::default());
+        let busy = self.pinned || writing;
         if self.hovering && self.prefs.hover_to_expand {
-            self.set_expanded(true);
+            self.open_by_hand();
         } else if !self.hovering && self.prefs.auto_collapse_on_leave && !busy {
             self.set_expanded(false);
         }
@@ -139,5 +170,60 @@ impl Notch {
             self.set_expanded(true);
         }
         self.files_over = over;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::AgentsMsg;
+    use crate::core::gateway::{Approval, Gateway, Waiting};
+    use eayui_core::{EayApp, TestHarness};
+    use serde_json::json;
+
+    fn asked() -> Notch {
+        let mut app = Notch::new(Gateway::new(String::new()));
+        app.prefs = crate::core::prefs::Prefs::default();
+        app.connected = true;
+        let call = Approval { id: "a".into(), agent: None, tool: "run".into(), arguments: json!({}) };
+        app.update(Msg::Agents(AgentsMsg::Waiting(Waiting { approvals: vec![call], ..Waiting::default() })));
+        assert!(app.expanded && app.tab == Tab::Agents);
+        app
+    }
+
+    #[test]
+    fn a_waiting_agent_does_not_keep_the_panel_open() {
+        // Nobody points at it.
+        let mut app = asked();
+        app.update(Msg::HoverSettled(app.hover_gen));
+        assert!(!app.expanded && app.status().0 == "Approve");
+
+        // The pointer was on it and leaves.
+        let mut app = asked();
+        let news = app.hover_gen;
+        app.update(Msg::Hover(true));
+        app.update(Msg::HoverSettled(news));
+        assert!(app.expanded, "the pointer is on it");
+        app.update(Msg::Hover(false));
+        app.update(Msg::HoverSettled(app.hover_gen));
+        assert!(!app.expanded);
+    }
+
+    #[test]
+    fn a_click_on_the_bar_closes_the_panel_while_an_agent_waits() {
+        let mut app = asked();
+        app.opened_at -= Duration::from_secs(1);
+        let mut ui = TestHarness::with_size(app, platform::CANVAS.0, platform::CANVAS.1);
+        ui.advance(2.0);
+        assert!(ui.click("Close eay-notch"));
+        assert!(!ui.app().expanded);
+    }
+
+    #[test]
+    fn someone_who_writes_an_answer_keeps_the_panel() {
+        let mut app = asked();
+        app.replies = vec![Reply { picked: Vec::new(), text: "because".into() }];
+        app.update(Msg::HoverSettled(app.hover_gen));
+        assert!(app.expanded);
     }
 }

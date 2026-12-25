@@ -154,17 +154,18 @@ pub fn segments<T: Copy + PartialEq>(
     label: impl Fn(T) -> String,
     msg: impl Fn(T) -> Msg,
 ) -> NodeId {
-    const W: f32 = 66.0;
+    // Many options need a row of their own, see `settings::music`.
+    let w = if all.len() > 5 { 62.0 } else { 66.0 };
     const H: f32 = 26.0;
     let c = &t.colors;
     let active = all.iter().position(|v| *v == current);
     let mut children = Vec::with_capacity(all.len() + 1);
     if let Some(i) = active {
-        let x = arena.animate_spring_with(0xEA7_5E60 + id, i as f32 * W, Spring::SNAPPY);
+        let x = arena.animate_spring_with(0xEA7_5E60 + id, i as f32 * w, Spring::SNAPPY);
         let thumb = div()
             .absolute()
             .inset(Some(2.0), None, None, Some(2.0 + x))
-            .w(W)
+            .w(w)
             .h(H)
             .rounded(H / 2.0)
             .bg(c.border_strong);
@@ -180,7 +181,7 @@ pub fn segments<T: Copy + PartialEq>(
             .row()
             .items_center()
             .justify_center()
-            .w(W)
+            .w(w)
             .h(H)
             .rounded(H / 2.0)
             .on_click(msg(*value))

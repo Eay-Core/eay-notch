@@ -4,15 +4,17 @@
 //! also hides that area where the window cannot be transparent, without Direct3D 12.
 
 use super::wide;
-use crate::platform::{CANVAS, Glass, PILL, Shape, push_shape};
+use crate::platform::{CANVAS, Glass, PILL, SETTINGS_TITLE, Shape, push_shape};
 use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     SetWindowRgn,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -20,9 +22,9 @@ use windows::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumThreadWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumThreadWindows, FindWindowW, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, ICON_BIG, ICON_SMALL, LoadIconW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WM_SETICON, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -57,6 +59,10 @@ pub fn compact() -> Shape {
 /// eayui blurs what is behind a node.
 pub const EAYUI_GLASS: bool = true;
 pub const GLASS_NAME: &str = "Glass";
+/// The title bar is not part of the content.
+pub const TITLE_BAR: f32 = 0.0;
+/// The top edge touches the title bar, and Windows rounds the bottom itself.
+pub const CORNER: f32 = 0.0;
 
 /// Windows 10 cannot blur behind a part of a window.
 pub fn has_glass() -> bool {
@@ -151,6 +157,25 @@ pub fn keep_in_place() {
 fn scale(win: HWND) -> f32 {
     // SAFETY: only reads a property of the window.
     unsafe { GetDpiForWindow(win) }.max(96) as f32 / 96.0
+}
+
+/// Brings the settings window forward with a title bar that fits the theme.
+pub fn raise_settings(dark: bool) {
+    let (class, title) = (wide(CLASS), wide(SETTINGS_TITLE));
+    let dark = BOOL::from(dark);
+    // SAFETY: both strings are null-terminated, and the attribute is read during the call.
+    unsafe {
+        if let Ok(win) = FindWindowW(PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr())) {
+            let _ = DwmSetWindowAttribute(win, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), size_of::<BOOL>() as u32);
+            // The icon of the .exe, which `winresource` gives the number 1. winit sets none.
+            if let Ok(icon) = GetModuleHandleW(None).and_then(|exe| LoadIconW(exe, PCWSTR(std::ptr::without_provenance(1)))) {
+                for size in [ICON_SMALL, ICON_BIG] {
+                    SendMessageW(win, WM_SETICON, WPARAM(size as usize), LPARAM(icon.0 as isize));
+                }
+            }
+            let _ = SetForegroundWindow(win);
+        }
+    }
 }
 
 /// Brings the notch forward, so that typing goes to it.

@@ -1,23 +1,41 @@
 //! Blocking client for a local `eay-core` gateway. Call it off the UI thread.
 
+use super::brand::Brand;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::time::{Duration, Instant};
 use ureq::{Agent, Body, http::Response};
 
 /// Latest activity of one agent run, from `/gateway/events`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Deserialize)]
 pub struct Event {
     pub id: String,
     pub agent: Option<String>,
     pub phase: String,
     pub message: String,
+    /// Provider and model, such as `claude/claude-sonnet-5-5`.
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub tool: Option<String>,
+    /// Of the provider in `target`.
+    #[serde(skip)]
+    pub brand: Option<Brand>,
 }
 
 impl Event {
     pub fn is_finished(&self) -> bool {
         matches!(self.phase.as_str(), "completed" | "failed" | "cancelled")
+    }
+
+    /// Whether an agent is at work. The gateway also reports changes of tasks and settings here,
+    /// which never finish.
+    pub fn is_work(&self) -> bool {
+        const PHASES: [&str; 8] =
+            ["queued", "preparing", "routing", "waiting_upstream", "thinking", "calling_tool", "generating", "failover"];
+        self.is_finished() || self.changes_waiting() || PHASES.contains(&self.phase.as_str())
     }
 
     /// Phases after which something else is waiting for a person.
@@ -149,6 +167,8 @@ impl Gateway {
         let health = self.get_json("/health")?;
         on_connect(health["version"].as_str().unwrap_or("unknown").into(), self.waiting()?);
         let mut checked = Instant::now();
+        let ids = self.provider_ids();
+        let mut brands: HashMap<String, Brand> = HashMap::new();
         for line in BufReader::new(stream.into_body().into_reader()).lines() {
             let line = line.map_err(|e| e.to_string())?;
             // The gateway sends a comment line at least every 15 seconds, so this comes around.
@@ -156,13 +176,37 @@ impl Gateway {
                 self.get("/health")?;
                 checked = Instant::now();
             }
-            let Some(event) = parse_event(&line) else {
+            let Some(mut event) = parse_event(&line).filter(Event::is_work) else {
                 continue;
             };
+            if let Some((short, _)) = event.target.as_deref().and_then(|t| t.split_once('/')) {
+                let brand = brands.entry(short.into()).or_insert_with(|| Brand::of(ids.get(short).map_or(short, String::as_str)));
+                event.brand = Some(brand.clone());
+            }
             let waiting = if event.changes_waiting() { Some(self.waiting()?) } else { None };
             on_event(event, waiting);
         }
         Ok(())
+    }
+
+    /// Ids of the providers by the short names that events have.
+    fn provider_ids(&self) -> HashMap<String, String> {
+        #[derive(Deserialize)]
+        struct Provider {
+            id: String,
+            alias: String,
+        }
+        // The gateway only lists the ones with an API key, not the subscriptions.
+        const SUBSCRIPTIONS: [(&str, &str); 18] = [
+            ("cc", "claude"), ("cx", "codex"), ("gh", "copilot"), ("gc", "gemini-cli"), ("km", "kimi"), ("mu", "muse"),
+            ("ns", "nous"), ("kc", "kilocode"), ("cl", "cline"), ("mmc", "minimax-code"), ("mmcg", "minimax-code-global"),
+            ("ag", "antigravity"), ("gcli", "grok-cli"), ("cbcn", "codebuddy-cn"), ("cbi", "codebuddy-intl"),
+            ("zc", "glm-coding"), ("kr", "kiro"), ("oc", "opencode"),
+        ];
+        // Without the list only some logos are missing.
+        let listed: Vec<Provider> = self.get_json("/gateway/providers").map(|v| list(&v["providers"])).unwrap_or_default();
+        let subscriptions = SUBSCRIPTIONS.map(|(alias, id)| (alias.into(), id.into()));
+        listed.into_iter().map(|p| (p.alias, p.id)).chain(subscriptions).collect()
     }
 
     pub fn waiting(&self) -> Result<Waiting> {
@@ -241,6 +285,8 @@ pub mod tests {
         let event = parse_event(line).unwrap();
         assert_eq!(event.agent.as_deref(), Some("builder"));
         assert!(event.changes_waiting() && !event.is_finished());
+        let task = parse_event(r#"data: {"id":"prj_1","agent":"tasks","phase":"task_created","message":"m"}"#).unwrap();
+        assert!(event.is_work() && !task.is_work());
         assert!(parse_event("event: awaiting_approval").is_none());
         assert!(parse_event(": keep-alive").is_none());
     }

@@ -18,7 +18,8 @@ fn main() -> eayui_core::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::app::{Msg, Notch, Tab, TimerMsg};
+    use super::app::{Msg, Notch, Page, Tab, TimerMsg};
+    use super::{platform, ui};
     use super::core::gateway::{Approval, Event, Gateway, Waiting};
     use eayui_core::element::NodeKind;
     use eayui_core::{AccessRole, EayApp, TestHarness};
@@ -28,7 +29,7 @@ mod tests {
             id: id.into(),
             agent: None,
             phase: phase.into(),
-            message: String::new(),
+            ..Event::default()
         }
     }
 
@@ -86,17 +87,20 @@ mod tests {
     }
 
     #[test]
-    fn expanded_tabs_render_visible_body_content() {
-        let mut app = Notch::new(Gateway::new(String::new()));
-        app.expanded = true;
-        app.tab = Tab::Prefs;
-        let ui = TestHarness::with_size(app, 660.0, 480.0);
-        let glass = ui.find_by_role_and_label(AccessRole::Switch, crate::platform::window::GLASS_NAME);
-        assert_eq!(glass.is_some(), crate::platform::window::has_glass());
-        assert!(ui.find_by_role_and_label(AccessRole::Button, "Preview animation").is_some());
-        assert!(ui.find_by_role_and_label(AccessRole::Button, "Quit eay-notch").is_some());
-        assert!(ui.arena().nodes.iter().any(
-            |n| matches!(&n.kind, NodeKind::Text { content, .. } if content.contains("Appearance"))
-        ));
+    fn every_settings_page_shows_its_controls() {
+        let glass = platform::window::has_glass().then_some(platform::window::GLASS_NAME);
+        for (page, role, label) in [
+            (Page::General, AccessRole::Switch, Some("Open on hover")),
+            (Page::General, AccessRole::Button, Some("Quit eay-notch")),
+            (Page::Appearance, AccessRole::Button, Some("Preview animation")),
+            (Page::Appearance, AccessRole::Switch, glass),
+            (Page::Music, AccessRole::Switch, Some("Show what is playing")),
+            (Page::Updates, AccessRole::Button, Some("Check now")),
+        ] {
+            let mut app = Notch::new(Gateway::new(String::new()));
+            app.page = page;
+            let ui = ui::alone(app);
+            assert!(label.is_none_or(|l| ui.find_by_role_and_label(role, l).is_some()), "{page:?}: {label:?}");
+        }
     }
 }
