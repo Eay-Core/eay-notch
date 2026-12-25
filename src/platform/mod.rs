@@ -11,6 +11,7 @@ mod windows;
 pub use windows::*;
 
 pub mod gateway;
+pub mod github;
 pub mod hotkey;
 pub mod music;
 pub mod update;

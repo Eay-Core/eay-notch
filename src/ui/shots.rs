@@ -1,7 +1,9 @@
 //! Pictures of the panel in its main states, drawn off screen. Look at them after a change:
 //! `cargo test shots -- --ignored` writes them to `target/shots`.
 
-use crate::app::{AgentsMsg, AskMsg, Msg, MusicMsg, Notch, Page, Picker, PrefsMsg, ShelfMsg, Tab, TimerMsg, UpdateMsg, UsageMsg};
+use crate::app::{ActionsMsg, AgentsMsg, AskMsg, Msg, MusicMsg, Notch, Page, Picker, PrefsMsg, ShelfMsg, Tab, TimerMsg, UpdateMsg, UsageMsg};
+use crate::core::actions;
+use crate::platform::github::{Found, Login};
 use crate::core::gateway::{Approval, Event, Gateway, Prompt, Question, Targets, Waiting};
 use crate::core::brand::Brand;
 use crate::core::limits::{Account, Limits, Window};
@@ -211,6 +213,20 @@ const SCENES: &[(&str, Setup)] = &[
         playing(app);
         app.expanded = false;
     }),
+    ("actions", |app| {
+        actions(app, Login::Cli, &[
+            ("feat: workflow runs in the notch, with a title that is much too long for one line of the panel", "Eay-Core/eay-notch", actions::State::Running, 45),
+            ("fix: a bug", "Eay-Core/eay-core", actions::State::Queued, 190),
+            ("Release 1.2", "someone/website", actions::State::Waiting, 7_500),
+        ]);
+    }),
+    ("actions-light", |app| {
+        app.update(Msg::Prefs(PrefsMsg::Theme(ThemePreset::FrostLight)));
+        actions(app, Login::Cli, &[("fix: a bug", "Eay-Core/eay-core", actions::State::Queued, 190)]);
+    }),
+    ("actions-idle", |app| actions(app, Login::Cli, &[])),
+    ("actions-out", |app| actions(app, Login::Out, &[])),
+    ("actions-loading", |app| app.tab = Tab::Actions),
 ];
 
 fn playing(app: &mut Notch) {
@@ -238,9 +254,23 @@ fn singing(app: &mut Notch) {
     let lines = [
         "", "The first line is over", "So is the second one", "This one is being sung right now, and it needs two rows",
         "Here comes the next one", "", "And the one after the break", "Then another line", "And the last one",
-    ];
+];
     let lines = lines.iter().zip(0..).map(|(l, n)| (n * 22_000, l.to_string())).collect();
     app.update(Msg::Music(MusicMsg::Lyrics("1".into(), Lyrics::Synced(lines))));
+}
+
+fn actions(app: &mut Notch, login: Login, runs: &[(&str, &str, actions::State, i64)]) {
+    let run = |&(title, repo, state, seconds): &(&str, &str, actions::State, i64)| actions::Run {
+        repo: repo.into(),
+        title: title.into(),
+        workflow: "CI".into(),
+        branch: "feat/github-actions".into(),
+        state,
+        seconds,
+        url: String::new(),
+    };
+    app.tab = Tab::Actions;
+    app.update(Msg::Actions(ActionsMsg::Found(0, Ok(Found { login, runs: runs.iter().map(run).collect(), hidden: Vec::new() }))));
 }
 
 const PAGES: &[(&str, Setup)] = &[
@@ -249,6 +279,15 @@ const PAGES: &[(&str, Setup)] = &[
     ("settings-music", |app| {
         app.page = Page::Music;
         app.update(Msg::Music(MusicMsg::Follow));
+    }),
+    ("settings-github", |app| {
+        app.page = Page::GitHub;
+        app.update(Msg::Actions(ActionsMsg::Login(Login::Out)));
+    }),
+    ("settings-github-cli", |app| {
+        app.page = Page::GitHub;
+        app.update(Msg::Actions(ActionsMsg::Login(Login::Cli)));
+        app.actions.repos = "rust-lang/rust".into();
     }),
     ("settings-updates", |app| {
         app.page = Page::Updates;

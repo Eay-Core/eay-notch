@@ -1,25 +1,27 @@
 //! The settings window: a page for each subject, one control per line. The whole
 //! window is one sheet of the glass that the user chose for the notch.
 
-use crate::app::{GatewayMsg, Msg, MusicMsg, Notch, Page, PrefsMsg, ShelfMsg, UpdateMsg, VERSION};
+use crate::app::{ActionsMsg, FIELD_REPOS, FIELD_TOKEN, GatewayMsg, Msg, MusicMsg, Notch, Page, PrefsMsg, ShelfMsg, UpdateMsg, VERSION};
 use crate::core::music::{Backdrop, CoverStyle, RecordKind, WordMotion};
 use crate::core::prefs::{AnimSpeed, AnimStyle};
 use crate::core::look::{EdgeLight, GlassLayout, GlassTint, Look, LookPreset, Material};
 use crate::core::theme::{AccentSwatch, ThemePreset};
+use crate::platform::github::{Login, RECENT};
 use crate::platform::{hotkey, window};
 use crate::ui::UPDATE;
 use crate::ui::controls::{dot, gateway_action, icon, note, over_glass, pill, quiet, segments};
 use crate::ui::music::LYRICS_SOURCE;
-use eayui_components::{ControlSize, IconKind, Switch, ui};
+use eayui_components::{ControlSize, IconKind, Switch, TextInput, ui};
 use eayui_core::{AccessRole, Accessible, EayTheme, NodeId, Rgba, ScrollId, SystemGlass, UiArena, div, text_medium};
 
 /// Scroll area of a page: this plus the number of the page.
 const SCROLL_PAGE: ScrollId = 0x5E77;
 
-const PAGES: [(Page, IconKind, &str); 4] = [
+const PAGES: [(Page, IconKind, &str); 5] = [
     (Page::General, IconKind::Settings, "General"),
     (Page::Appearance, IconKind::Sliders, "Appearance"),
     (Page::Music, IconKind::Music, "Music"),
+    (Page::GitHub, IconKind::GitHub, "GitHub"),
     (Page::Updates, IconKind::Download, "Updates"),
 ];
 
@@ -29,6 +31,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         Page::General => general(app, arena, t),
         Page::Appearance => appearance(app, arena, t),
         Page::Music => music(app, arena, t),
+        Page::GitHub => github(app, arena, t),
         Page::Updates => {
             let rows = updates(app, arena, t);
             vec![section(arena, t, "Installed versions", rows)]
@@ -217,6 +220,59 @@ fn music(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> Vec<NodeId> {
     }
     let about = ui!(arena, t => Text(LYRICS_SOURCE, size: t.type_scale.caption, color: t.colors.text_muted));
     vec![section(arena, t, "Now playing", rows), about]
+}
+
+/// Where GitHub makes a token.
+const NEW_TOKEN: &str = "https://github.com/settings/personal-access-tokens/new";
+
+fn github(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> Vec<NodeId> {
+    let a = &app.actions;
+    let send = |msg| Msg::Actions(msg);
+    let mut account = Vec::new();
+    let about = match a.login {
+        None => "",
+        Some(Login::Cli) => "Uses the login of the GitHub CLI on this computer.",
+        Some(Login::Token) => "The token is in the keychain of this computer. Forgetting it here does not delete it on GitHub.",
+        Some(Login::Out) => "Sign in to the GitHub CLI with gh auth login, or paste a token that may read Actions. The token goes to the keychain of this computer.",
+    };
+    match a.login {
+        None => {}
+        Some(Login::Cli) => {
+            let cli = value(arena, t, "GitHub CLI");
+            account.push(row(arena, t, "Signed in with", cli));
+        }
+        Some(Login::Token) => {
+            let forget = pill("Forget token", false, send(ActionsMsg::ForgetToken)).build(arena, t);
+            account.push(row(arena, t, "Signed in with a token", forget));
+        }
+        Some(Login::Out) => {
+            let input = TextInput::new(a.token.as_str()).placeholder("github_pat_…").password(true).field_id(FIELD_TOKEN);
+            let input = input.size(ControlSize::Sm).width(230.0).disabled(a.saving).build(arena, t);
+            let save = pill(if a.saving { "Checking" } else { "Sign in" }, true, send(ActionsMsg::SaveToken));
+            let save = save.disabled(a.saving || a.token.trim().is_empty()).build(arena, t);
+            let token = pair(arena, input, save);
+            account.push(row(arena, t, "Access token", token));
+            let open = pill("Open GitHub", false, send(ActionsMsg::Open(NEW_TOKEN.into()))).build(arena, t);
+            account.push(row(arena, t, "No token yet?", open));
+        }
+    }
+    let input = TextInput::new(a.repos.as_str()).placeholder("owner/name, owner/name").field_id(FIELD_REPOS);
+    let input = input.size(ControlSize::Sm).width(230.0).build(arena, t);
+    let changed = a.repos != app.prefs.repos.join(", ");
+    let save = pill("Save", changed, send(ActionsMsg::SaveRepos)).disabled(!changed).build(arena, t);
+    let recent = value(arena, t, &format!("{RECENT} repositories"));
+    let more = pair(arena, input, save);
+    let repos = vec![row(arena, t, "Pushed to last", recent), row(arena, t, "And also", more)];
+    let about = ui!(arena, t => Text(about, size: t.type_scale.caption, color: t.colors.text_muted));
+    vec![section(arena, t, "Account", account), about, section(arena, t, "Repositories to look at", repos)]
+}
+
+fn value(arena: &mut UiArena, t: &EayTheme, text: &str) -> NodeId {
+    ui!(arena, t => Text(text, size: t.type_scale.small, color: t.colors.text_secondary, no_wrap))
+}
+
+fn pair(arena: &mut UiArena, first: NodeId, second: NodeId) -> NodeId {
+    div().row().shrink_0().items_center().gap(8.0).children([first, second]).build(arena)
 }
 
 /// Installed versions, and a button where there is a newer one.

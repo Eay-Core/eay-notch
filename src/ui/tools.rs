@@ -2,6 +2,7 @@
 
 use crate::app::{FIELD_NOTE, Msg, Notch, ToolMsg};
 use crate::platform::QuickAction;
+use crate::ui::actions;
 use crate::ui::controls::{card, field, icon, icon_button, tile};
 use eayui_components::{IconKind, ui};
 use eayui_core::{AccessRole, Accessible, EayTheme, NodeId, Rgba, Spring, UiArena, div, text_medium, text_no_wrap};
@@ -30,6 +31,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         div().row().w_full().gap(10.0).children(tiles).build(arena)
     });
     let load = load(app, arena, t);
+    let github = actions::entry(app, arena, t);
     let paste = icon_button(arena, t, IconKind::Clipboard, "Paste into note", c.text_secondary, Msg::Tool(ToolMsg::PasteToNote));
     let mut actions = vec![paste];
     if !app.tools.note.is_empty() {
@@ -45,6 +47,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
             first,
             second,
             load,
+            github,
             note,
         ])
     )

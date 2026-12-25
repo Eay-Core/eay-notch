@@ -1,5 +1,6 @@
 //! Pure UI view layer. Every function reads `&Notch` snapshots — no IO or network calls here.
 
+mod actions;
 mod agents;
 mod ask;
 mod chart;
@@ -156,6 +157,7 @@ fn panel(app: &Notch, arena: &mut UiArena, t: &EayTheme, opacity: f32) -> NodeId
         Tab::Shelf => (shelf::view(app, arena, t), None),
         Tab::Timer => (timer::view(app, arena, t), None),
         Tab::Tools => (tools::view(app, arena, t), None),
+        Tab::Actions => (actions::view(app, arena, t), None),
         Tab::Music => (music::view(app, arena, t), None),
         Tab::Usage => (usage::view(app, arena, t), None),
     };
@@ -317,7 +319,7 @@ fn tab_button(
     label: &str,
     live: bool,
 ) -> NodeId {
-    let active = app.tab == tab;
+    let active = app.tab == tab || (tab == Tab::Tools && app.tab == Tab::Actions);
     let color = if active { WHITE } else { WHITE.with_alpha(0.66) };
     let mut children = vec![icon(arena, t, kind, 15.0, color)];
     if active {
@@ -349,7 +351,8 @@ fn tab_button(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::ShelfMsg;
+    use crate::app::{ActionsMsg, Page, ShelfMsg};
+    use crate::platform::github::{Found, Login};
     use crate::core::gateway::Gateway;
     use crate::core::look::{GlassLayout, tile_radius};
     use crate::core::shelf::Clip;
@@ -370,7 +373,7 @@ mod tests {
 
     #[test]
     fn tabs_never_reach_under_the_hardware_notch() {
-        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Music] {
+        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Music, Tab::Actions] {
             let ui = open_on(tab);
             let last = ui.find_by_role_and_label(AccessRole::Tab, "Tools").unwrap();
             let b = ui.node_bounds(last).unwrap();
@@ -385,7 +388,7 @@ mod tests {
 
     #[test]
     fn tiles_layout_gives_every_tab_glass_to_sit_on() {
-        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Music] {
+        for tab in [Tab::Agents, Tab::Ask, Tab::Shelf, Tab::Timer, Tab::Tools, Tab::Usage, Tab::Music, Tab::Actions] {
             let mut ui = open_on(tab);
             let tiles = |ui: &TestHarness<Notch>| {
                 ui.arena().pointer.tracked_rects.keys().filter(|k| tile_radius(**k).is_some()).count()
@@ -395,6 +398,21 @@ mod tests {
             ui.render();
             assert_eq!(tiles(&ui), 0, "{tab:?}");
         }
+    }
+
+    #[test]
+    fn workflow_runs_open_from_tools_and_ask_for_a_login() {
+        let mut ui = open_on(Tab::Tools);
+        assert!(ui.click("GitHub Actions"));
+        assert_eq!(ui.app().tab, Tab::Actions);
+        let out = Found { login: Login::Out, runs: Vec::new(), hidden: Vec::new() };
+        // An answer from before the login changed.
+        ui.app_mut().update(Msg::Actions(ActionsMsg::Found(9, Ok(out.clone()))));
+        assert!(ui.app().actions.found.is_none());
+        ui.app_mut().update(Msg::Actions(ActionsMsg::Found(0, Ok(out))));
+        ui.render();
+        assert!(ui.click("Sign in"));
+        assert!(ui.app().page == Page::GitHub);
     }
 
     #[test]

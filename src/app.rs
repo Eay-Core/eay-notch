@@ -1,5 +1,6 @@
 //! Application state, messages, island motion, hover handling, and `EayApp` impl.
 
+mod actions;
 mod agents;
 mod ask;
 mod gateway;
@@ -12,8 +13,9 @@ mod tools;
 mod update;
 mod usage;
 
+pub use actions::{ActionsMsg, FIELD_REPOS, FIELD_TOKEN};
 pub use agents::{AgentsMsg, Reply};
-pub use ask::{AskMsg, Picker};
+pub use ask::{AskMsg, Picker, QUICK_PROMPTS};
 pub use gateway::GatewayMsg;
 pub use music::MusicMsg;
 pub use prefs::{Page, PrefsMsg};
@@ -47,12 +49,6 @@ pub const SCROLL_BODY: ScrollId = 1;
 pub const MEASURE_BODY: u64 = 0xEA7_0100;
 pub const MEASURE_FOOTER: u64 = 0xEA7_0200;
 
-pub const QUICK_PROMPTS: &[(&str, &str)] = &[
-    ("Repo status", "Give a short status check on the current project."),
-    ("Summarize diff", "Summarize the most recent changes concisely."),
-    ("Find risks", "Point out any likely bugs or risks to double check."),
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
     Agents,
@@ -62,6 +58,8 @@ pub enum Tab {
     Tools,
     Usage,
     Music,
+    /// Opens from Tools: the bar has no room for it.
+    Actions,
 }
 
 impl Tab {
@@ -74,6 +72,7 @@ impl Tab {
             Tab::Music => 5,
             Tab::Shelf => 6,
             Tab::Usage => 7,
+            Tab::Actions => 8,
         }
     }
 }
@@ -103,6 +102,7 @@ pub enum Msg {
     Update(UpdateMsg),
     SystemSnapshot(Option<BatteryInfo>, String),
     Tool(ToolMsg),
+    Actions(ActionsMsg),
     Music(MusicMsg),
     Shelf(ShelfMsg),
     Feedback(String),
@@ -149,6 +149,7 @@ pub struct Notch {
     timer_start: u64,
     pub updates: update::Updates,
     pub tools: tools::Tools,
+    pub actions: actions::Actions,
     pub music: music::Music,
     /// The settings window while it is open, and the page it shows.
     settings: Option<WindowKey>,
@@ -197,6 +198,7 @@ impl Notch {
             timer_start: 0,
             updates: update::Updates::default(),
             tools: tools::Tools::default(),
+            actions: actions::Actions::default(),
             music: music::Music::default(),
             settings: None,
             page: Page::default(),
@@ -350,6 +352,7 @@ impl EayApp for Notch {
         self.step_focus(arena);
         self.step_music(arena.reduced_motion);
         self.step_load();
+        self.step_actions();
         if std::mem::take(&mut self.remeasure)
             && let Some(handle) = &self.handle
         {
@@ -384,6 +387,7 @@ impl EayApp for Notch {
             Msg::Update(msg) => self.update_updates(msg),
             Msg::SystemSnapshot(batt, clock) => { self.battery = batt; self.clock = clock; }
             Msg::Tool(msg) => self.update_tools(msg),
+            Msg::Actions(msg) => self.update_actions(msg),
             Msg::Music(msg) => self.update_music(msg),
             Msg::Shelf(msg) => self.update_shelf(msg),
             Msg::Feedback(text) => { self.error = None; self.feedback = Some(text); }
@@ -392,11 +396,11 @@ impl EayApp for Notch {
 
     fn on_field_change(&mut self, field: u64, text: &str) {
         self.remeasure = true;
-        match field { FIELD_TASK => self.ask.draft = text.to_string(), FIELD_NOTE => self.tools.note = text.to_string(), _ => self.type_answer(field, text) }
+        match field { FIELD_TASK => self.ask.draft = text.to_string(), FIELD_NOTE => self.tools.note = text.to_string(), FIELD_TOKEN | FIELD_REPOS => self.type_actions(field, text), _ => self.type_answer(field, text) }
     }
 
     fn on_field_submit(&mut self, field: u64) {
-        match field { FIELD_TASK => self.update_ask(AskMsg::Send), FIELD_NOTE => {} _ => self.update_agents(AgentsMsg::Answer) }
+        match field { FIELD_TASK => self.update_ask(AskMsg::Send), FIELD_NOTE => {} FIELD_TOKEN => self.update_actions(ActionsMsg::SaveToken), FIELD_REPOS => self.update_actions(ActionsMsg::SaveRepos), _ => self.update_agents(AgentsMsg::Answer) }
     }
 
     fn on_key_named(&mut self, key: NamedKey, _modifiers: ModifiersState) {

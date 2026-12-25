@@ -96,6 +96,8 @@ pub struct Prefs {
     pub cover: CoverStyle,
     pub record: RecordKind,
     pub backdrop: Backdrop,
+    /// More repositories whose workflow runs to show, as `owner/name`.
+    pub repos: Vec<String>,
     /// Saved agent that does the tasks. `None` lets the gateway choose a model.
     pub agent: Option<String>,
     /// Id of the project the tasks work on.
@@ -130,6 +132,7 @@ impl Default for Prefs {
             cover: CoverStyle::Sleeve,
             record: RecordKind::Classic,
             backdrop: Backdrop::Colours,
+            repos: Vec::new(),
             agent: None,
             project: None,
         }

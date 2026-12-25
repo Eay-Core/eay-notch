@@ -40,6 +40,12 @@ pub fn notify(title: &str, body: &str) {
     let _ = Command::new("osascript").args(["-e", &script]).spawn();
 }
 
+/// Opens a web page in the browser.
+pub fn open_url(url: &str) -> Result<(), String> {
+    let status = Command::new("open").arg(url).status().map_err(|e| e.to_string())?;
+    if status.success() { Ok(()) } else { Err("The browser did not open".into()) }
+}
+
 /// Executes a quick system action in the background.
 pub fn run_quick_action(action: QuickAction) -> Result<String, String> {
     match action {

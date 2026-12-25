@@ -13,11 +13,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Buttons that open Spotify or Apple Music while nothing is playing.
 - Lyrics that scroll with the song, from lrclib.net. Click a line to hear it. Off until you turn them on: it sends the title, artist and length of each song there.
 - Tools: switch between light and dark, copy the text in a part of the screen, format copied JSON, remove the formatting of copied text, and copy the IP address of the computer. The tab also shows how busy the processor and memory are and how much disk space is free.
+- GitHub Actions, in the Tools tab: the workflow runs that are not finished, with repository, branch, state and how long they take. Click one to open it on GitHub. It uses the login of the GitHub CLI, or an access token that you enter in the settings and that stays in the keychain of the computer. It looks at the 10 repositories you pushed to last, and at others you add in the settings.
 
 ### Changed
 
 - Settings have their own window, made of the same glass as the notch, with pages for general settings, appearance, music and updates. Previewing the animation no longer hides them.
 - Uses eayui 0.26, with Geist as the font.
+
+### Fixed
+
+- The settings window has the icon of eay-notch in the Windows taskbar.
 
 ## [0.5.0] - 2026-12-24
 

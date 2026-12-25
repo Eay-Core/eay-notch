@@ -1,5 +1,6 @@
 //! Core domain state, gateway client, themes, and persistent preferences.
 
+pub mod actions;
 pub mod ask;
 pub mod brand;
 pub mod cover;

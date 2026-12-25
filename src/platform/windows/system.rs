@@ -47,6 +47,12 @@ pub fn notify(_title: &str, _body: &str) {
     let _ = unsafe { MessageBeep(MB_ICONASTERISK) };
 }
 
+/// Opens a web page in the browser.
+pub fn open_url(url: &str) -> Result<(), String> {
+    // It ends with an error even when it worked, so only starting it can fail.
+    Command::new("explorer").arg(url).spawn().map(drop).map_err(|e| e.to_string())
+}
+
 pub fn run_quick_action(action: QuickAction) -> Result<String, String> {
     match action {
         QuickAction::Screenshot => {

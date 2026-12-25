@@ -16,6 +16,7 @@ pub enum Page {
     General,
     Appearance,
     Music,
+    GitHub,
     Updates,
 }
 
@@ -54,13 +55,14 @@ impl Notch {
     pub(super) fn update_prefs(&mut self, msg: PrefsMsg) {
         let p = &mut self.prefs;
         match msg {
-            PrefsMsg::Open => return self.open_settings(),
-            PrefsMsg::Raise => return window::raise_settings(!p.theme_preset.is_light()),
-            PrefsMsg::Page(page) => {
-                self.page = page;
-                self.feedback = None;
-                return;
+            PrefsMsg::Open => {
+                if self.notch_update().or(self.gateway_update()).is_some() {
+                    self.page = Page::Updates;
+                }
+                return self.show_settings();
             }
+            PrefsMsg::Raise => return window::raise_settings(!p.theme_preset.is_light()),
+            PrefsMsg::Page(page) => return self.show_page(page),
             PrefsMsg::Preview => {
                 self.set_expanded(true);
                 return self.later(Duration::from_millis(1_400), Msg::Prefs(PrefsMsg::PreviewEnd));
@@ -116,12 +118,17 @@ impl Notch {
         self.save_prefs();
     }
 
-    fn open_settings(&mut self) {
+    pub(super) fn show_page(&mut self, page: Page) {
+        self.page = page;
+        self.feedback = None;
+        if page == Page::GitHub {
+            self.load_login();
+        }
+    }
+
+    pub(super) fn show_settings(&mut self) {
         self.feedback = None;
         self.check_service();
-        if self.notch_update().or(self.gateway_update()).is_some() {
-            self.page = Page::Updates;
-        }
         let Some(handle) = self.handle.clone() else {
             return;
         };

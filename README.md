@@ -11,7 +11,7 @@ An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-
 - **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app. It also shows what is left of your subscriptions, such as the 5-hour and weekly limits of Claude and Codex, and when they reset.
 - **Shelf:** drag files onto the notch and send them with AirDrop, or with the share window on Windows. The last 20 copied texts, files and images are there too; click one to copy it again.
 - **Music:** the song that is playing in Spotify or Apple Music with its cover, buttons and lyrics that follow it. On Windows also from browsers and other players.
-- **Tools:** screenshot, terminal, mute, lock, dark mode, keep the computer awake, copy text from the screen, format JSON, remove formatting, IP address, a quick note, and how busy the computer is.
+- **Tools:** screenshot, terminal, mute, lock, dark mode, keep the computer awake, copy text from the screen, format JSON, remove formatting, IP address, a quick note, how busy the computer is, and the GitHub Actions that are running.
 - **Timer:** focus sessions with short breaks and a longer rest after four of them.
 
 Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to open the notch with the cursor in the task field. Esc closes it.

@@ -8,12 +8,13 @@ use crate::platform::{CANVAS, Glass, PILL, SETTINGS_TITLE, Shape, push_shape};
 use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     SetWindowRgn,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -22,8 +23,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumThreadWindows, FindWindowW, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetWindowRect, HWND_BOTTOM, HWND_TOPMOST, ICON_BIG, ICON_SMALL, LoadIconW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WM_SETICON, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -166,6 +167,12 @@ pub fn raise_settings(dark: bool) {
     unsafe {
         if let Ok(win) = FindWindowW(PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr())) {
             let _ = DwmSetWindowAttribute(win, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), size_of::<BOOL>() as u32);
+            // The icon of the .exe, which `winresource` gives the number 1. winit sets none.
+            if let Ok(icon) = GetModuleHandleW(None).and_then(|exe| LoadIconW(exe, PCWSTR(std::ptr::without_provenance(1)))) {
+                for size in [ICON_SMALL, ICON_BIG] {
+                    SendMessageW(win, WM_SETICON, WPARAM(size as usize), LPARAM(icon.0 as isize));
+                }
+            }
             let _ = SetForegroundWindow(win);
         }
     }

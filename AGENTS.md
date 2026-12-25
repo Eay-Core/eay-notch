@@ -7,6 +7,7 @@ src/
 ├── main.rs            # Binary entrypoint + integration tests (<= 120 LOC)
 ├── app.rs             # Notch state, Tab, Msg, update()
 ├── app/
+│   ├── actions.rs     # ActionsMsg: workflow runs on GitHub, signing in, repositories
 │   ├── agents.rs      # AgentsMsg: runs, approvals, questions
 │   ├── ask.rs         # AskMsg: tasks, the answer as it is written, agent and project
 │   ├── gateway.rs     # GatewayMsg: install, start and update the gateway, open at login
@@ -19,6 +20,7 @@ src/
 │   ├── update.rs      # UpdateMsg: looks for new versions, says so once, starts the update
 │   └── usage.rs       # UsageMsg: range and data of the Usage tab, subscription limits
 ├── core/              # Pure domain, gateway HTTP/SSE client, persistent prefs
+│   ├── actions.rs     # Workflow runs in the answers of GitHub, names of repositories
 │   ├── ask.rs         # One task: sends it, reads the answer stream, can hang up
 │   ├── brand.rs       # Name, logo and colour of a provider, from assets/providers
 │   ├── cover.rs       # Cover of a song, the backdrop and the colour taken from it
@@ -34,6 +36,7 @@ src/
 │   └── usage.rs       # Tokens and cost per day, provider, model and app
 ├── platform/          # Operating system integration
 │   ├── mod.rs         # Sizes, shared types, picks macos/ or windows/
+│   ├── github.rs      # Login (GitHub CLI or token), asking GitHub for workflow runs
 │   ├── gateway.rs     # Finds, installs, starts, restarts and updates eay-gateway
 │   ├── hotkey.rs      # Global shortcut
 │   ├── music.rs       # When to look at the player, covers, asking LRCLIB
@@ -46,6 +49,7 @@ src/
 │   │   ├── player.rs      # What plays and its buttons (AppleScript, or the Windows media controls)
 │   │   ├── share.rs       # AirDrop window, or the Windows share window
 │   │   ├── installer.rs   # Replaces and restarts the notch: Homebrew, or the zip on Windows
+│   │   ├── keychain.rs    # Secrets: login keychain, or the Windows Credential Manager
 │   │   ├── login.rs       # Open at login (SMAppService, or the Run registry key)
 │   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake, load
 │   └── windows/
@@ -53,6 +57,7 @@ src/
     ├── mod.rs         # Island surface, compact strip, header with tabs, panel
     ├── chart.rs       # Tokens per day, with a tooltip
     ├── controls.rs    # Shared tile, card, pill, icon button, segments, field, group
+    ├── actions.rs     # Workflow runs. Opens from Tools, the bar has no room for another tab
     ├── agents.rs
     ├── ask.rs
     ├── lyrics.rs      # Lyrics that scroll with the song
@@ -112,6 +117,12 @@ src/
 - `VinylRecord` and `CassetteTape` ask for 60 frames a second, and a tone arm that follows the song exactly for 120. `music::cover` drops that request while the song plays, and `Music::groove` moves the arm in steps. Without either an open tab takes 17% of a core instead of 4%.
 - `LyricsView` lays out every line of the song in each frame, also those out of sight. Lyrics cost twice as much as the record.
 - Everything that is loaded for a song carries its id, and is dropped if another song plays by then.
+
+## GitHub
+
+- Ask GitHub only while the Actions tab is on screen. One look takes a request for each repository, and the user shares 5,000 an hour with their other tools.
+- A token goes to `curl` and `security` through stdin, never as an argument, and never into a log, a message or `prefs.json`.
+- The login of the GitHub CLI comes first. The token in the keychain is for computers without it.
 
 ## Provider Logos
 
