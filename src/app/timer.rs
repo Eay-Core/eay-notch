@@ -76,13 +76,7 @@ impl Notch {
     }
 
     fn next_tick(&self) {
-        if let Some(handle) = self.handle.clone() {
-            let start = self.timer_start;
-            spawn(move || {
-                std::thread::sleep(Duration::from_secs(1));
-                handle.dispatch(Msg::Timer(TimerMsg::Tick(start)));
-            });
-        }
+        self.later(Duration::from_secs(1), Msg::Timer(TimerMsg::Tick(self.timer_start)));
     }
 }
 

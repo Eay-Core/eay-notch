@@ -3,7 +3,7 @@
 use super::{MEASURE_BODY, MEASURE_FOOTER, Msg, Notch, Reply, Tab};
 use crate::core::look::{GlassLayout, Material, tile_radius};
 use crate::platform::{self, HANDLE, PANEL_MAX_HEIGHT, PANEL_WIDTH, Shape, Tile, tiles, window};
-use eayui_core::{UiArena, spawn};
+use eayui_core::UiArena;
 use std::time::{Duration, Instant};
 
 // Keys for the island springs.
@@ -143,12 +143,7 @@ impl Notch {
         window::set_click_through(!hovering);
         self.hover_gen += 1;
         let (id, delay) = (self.hover_gen, if hovering { self.prefs.expand_delay_ms } else { self.prefs.collapse_delay_ms });
-        if let Some(handle) = self.handle.clone() {
-            spawn(move || {
-                std::thread::sleep(Duration::from_millis(delay));
-                handle.dispatch(Msg::HoverSettled(id));
-            });
-        }
+        self.later(Duration::from_millis(delay), Msg::HoverSettled(id));
     }
 
     pub(super) fn hover_settled(&mut self) {
