@@ -89,8 +89,7 @@ impl Notch {
         self.approvals = waiting.approvals;
         self.questions = waiting.questions;
         if has_new {
-            self.tab = Tab::Agents;
-            self.set_expanded(true);
+            self.open_for_news(Tab::Agents);
         }
     }
 

@@ -50,6 +50,7 @@ src/
 │   │   ├── share.rs       # AirDrop window, or the Windows share window
 │   │   ├── installer.rs   # Replaces and restarts the notch: Homebrew, or the zip on Windows
 │   │   ├── keychain.rs    # Secrets: login keychain, or the Windows Credential Manager
+│   │   ├── layers.rs      # macOS only: frees what a closed window drew on
 │   │   ├── login.rs       # Open at login (SMAppService, or the Run registry key)
 │   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake, load
 │   └── windows/
@@ -96,11 +97,13 @@ src/
 - Text must keep 4.5:1 on a white desktop with the default look. Raise `darkness` rather than the text size.
 - Use the translucent theme tokens (`surface`, `elevated`, `hover`) for fills, and no glass on glass.
 - `theme.colors.canvas` must stay transparent black. Any other colour paints over the glass.
+- Only pinning and unfinished writing keep the panel open. An agent that works or waits does not: the closed notch says so. Open the panel for news with `open_for_news`, never with `set_expanded` alone.
 - Panel height follows the content. A tab returns its content at natural height and must not add its own scroll area.
 - `hide_from_dock` must run before the window exists, or the notch is missing over full-screen apps.
 
 ## Settings Window
 
+- wgpu 27 never frees the layer of a closed window. `platform/macos/layers.rs` adds the missing call; without it every visit to the settings costs 17 MB. A test fails when wgpu changes, because then the file has to go.
 - An ordinary eayui window, drawn by `view_for_window`. `settings::sheet` is one sheet of glass over the whole window with the look of the notch, made by eayui's `system_glass` on both systems. On it use the own `section`, not `controls::card` or `tile`, whose glass belongs to the notch window.
 - macOS: the content goes up to the top edge below the title bar, so keep `window::TITLE_BAR` free of controls.
 - eayui calls `on_frame` for every window without saying which. `is_settings_frame` tells them apart by width; without it the island follows the frames of the settings window. Keep `SETTINGS_SIZE` and `CANVAS` different.

@@ -101,6 +101,9 @@ pub fn raise_settings(dark: bool) {
         #[allow(deprecated)]
         app.activateIgnoringOtherApps(true);
         win.makeKeyAndOrderFront(None);
+        if let Some(view) = win.contentView() {
+            super::layers::free_when_closed(&view);
+        }
     }
 }
 

@@ -79,8 +79,7 @@ impl Notch {
                 if self.ask.running.as_ref().is_some_and(|r| r.id == id) {
                     self.finish_task();
                     self.error = result.err();
-                    self.tab = Tab::Ask;
-                    self.set_expanded(true);
+                    self.open_for_news(Tab::Ask);
                 }
             }
             AskMsg::Stop => {

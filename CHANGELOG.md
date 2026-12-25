@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - The settings window has the icon of eay-notch in the Windows taskbar.
+- The panel closes when the pointer leaves it, also while an agent works or waits for you. News that nobody points at close after ten seconds. The closed notch keeps showing "Approve" or "Question".
 
 ## [0.5.0] - 2026-12-24
 
