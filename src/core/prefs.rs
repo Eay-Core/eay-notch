@@ -1,6 +1,7 @@
 //! Persistent preferences for `eay-notch` stored at `~/.config/eay-notch/prefs.json`.
 
 use crate::core::look::Look;
+use crate::core::music::{Backdrop, CoverStyle, RecordKind, WordMotion};
 use crate::core::theme::{AccentSwatch, ThemePreset};
 use eayui_core::Spring;
 use serde::{Deserialize, Serialize};
@@ -87,6 +88,14 @@ pub struct Prefs {
     pub shortcut: bool,
     /// Leave only a thin handle while nothing is going on. For screens without a camera housing.
     pub tuck_away: bool,
+    /// Follow the music player. Off at first, because macOS then asks for permission.
+    pub music: bool,
+    /// Look up lyrics. This sends the title and artist of each song to LRCLIB.
+    pub lyrics: bool,
+    pub words: WordMotion,
+    pub cover: CoverStyle,
+    pub record: RecordKind,
+    pub backdrop: Backdrop,
     /// Saved agent that does the tasks. `None` lets the gateway choose a model.
     pub agent: Option<String>,
     /// Id of the project the tasks work on.
@@ -115,6 +124,12 @@ impl Default for Prefs {
             start_gateway: false,
             shortcut: false,
             tuck_away: cfg!(windows),
+            music: false,
+            lyrics: false,
+            words: WordMotion::Fill,
+            cover: CoverStyle::Sleeve,
+            record: RecordKind::Classic,
+            backdrop: Backdrop::Colours,
             agent: None,
             project: None,
         }

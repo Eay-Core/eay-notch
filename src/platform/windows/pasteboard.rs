@@ -115,6 +115,24 @@ fn read() -> Option<Clip> {
     Some(Clip::Image(Arc::new(Picture { png, width, height, thumb })))
 }
 
+/// Runs `start` and waits for the next image on the clipboard, as a PNG.
+pub fn next_image(patience: Duration, start: impl FnOnce() -> Result<(), String>) -> Result<Vec<u8>, String> {
+    // SAFETY: does not touch the content of the clipboard.
+    let count = || unsafe { GetClipboardSequenceNumber() };
+    let before = count();
+    start()?;
+    let step = Duration::from_millis(200);
+    for _ in 0..patience.as_millis() / step.as_millis() {
+        std::thread::sleep(step);
+        if count() != before
+            && let Some(Clip::Image(picture)) = read()
+        {
+            return Ok(picture.png.clone());
+        }
+    }
+    Err("No part of the screen was selected".into())
+}
+
 /// The text on the clipboard.
 pub fn text() -> Option<String> {
     let _guard = LOCK.lock().ok()?;

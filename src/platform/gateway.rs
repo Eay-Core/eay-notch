@@ -68,7 +68,7 @@ fn verify(binary: &[u8], signature: &str, key: &str) -> Result<(), String> {
 }
 
 /// Uses the `curl` that comes with macOS and Windows, because this app has no TLS of its own.
-pub(super) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
+pub(in crate::platform) fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     let curl = if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         Path::new(&root).join("System32").join("curl.exe")

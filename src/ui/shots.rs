@@ -1,14 +1,16 @@
 //! Pictures of the panel in its main states, drawn off screen. Look at them after a change:
 //! `cargo test shots -- --ignored` writes them to `target/shots`.
 
-use crate::app::{AgentsMsg, AskMsg, Msg, Notch, Picker, PrefsMsg, ShelfMsg, Tab, TimerMsg, UpdateMsg, UsageMsg};
+use crate::app::{AgentsMsg, AskMsg, Msg, MusicMsg, Notch, Page, Picker, PrefsMsg, ShelfMsg, Tab, TimerMsg, UpdateMsg, UsageMsg};
 use crate::core::gateway::{Approval, Event, Gateway, Prompt, Question, Targets, Waiting};
 use crate::core::brand::Brand;
 use crate::core::limits::{Account, Limits, Window};
 use crate::core::shelf::Clip;
+use crate::core::theme::ThemePreset;
 use crate::core::timer::Phase;
 use crate::core::usage::{Day, Range, Share, Usage};
-use crate::platform::{BatteryInfo, CANVAS};
+use crate::core::music::{Backdrop, CoverStyle, Lyrics, Playing, RecordKind, WordMotion};
+use crate::platform::{BatteryInfo, CANVAS, Load, SETTINGS_SIZE};
 use eayui_core::headless::{HeadlessRenderer, save_png};
 use eayui_core::text::TextEngine;
 use eayui_core::{DroppedFile, EayApp, Rgba, TestHarness, UiArena};
@@ -154,15 +156,108 @@ const SCENES: &[(&str, Setup)] = &[
         app.timer.done = 4;
         app.update(Msg::Timer(TimerMsg::Phase(Phase::LongBreak)));
     }),
-    ("updates", |app| {
-        app.tab = Tab::Prefs;
+    ("tools", |app| {
+        app.tab = Tab::Tools;
+        app.tools.awake = true;
+        app.tools.load = Some(Load { cpu: 34, memory: 68, free_gb: 212 });
+    }),
+    ("music-off", |app| app.tab = Tab::Music),
+    ("music-idle", |app| {
+        app.tab = Tab::Music;
+        app.update(Msg::Music(MusicMsg::Follow));
+        app.music.players = vec!["Spotify", "Apple Music"];
+    }),
+    ("music", playing),
+    ("music-record", |app| {
+        playing(app);
+        app.update(Msg::Prefs(PrefsMsg::Cover(CoverStyle::Record)));
+    }),
+    ("music-theme", |app| {
+        singing(app);
+        app.update(Msg::Prefs(PrefsMsg::Cover(CoverStyle::Cover)));
+        app.update(Msg::Prefs(PrefsMsg::Backdrop(Backdrop::Theme)));
+    }),
+    ("music-theme-light", |app| {
+        singing(app);
+        app.update(Msg::Prefs(PrefsMsg::Theme(ThemePreset::FrostLight)));
+        app.update(Msg::Prefs(PrefsMsg::Backdrop(Backdrop::Theme)));
+    }),
+    ("music-lyrics", singing),
+    ("music-turntable", |app| {
+        playing(app);
+        app.update(Msg::Prefs(PrefsMsg::Cover(CoverStyle::Turntable)));
+        app.update(Msg::Prefs(PrefsMsg::Record(RecordKind::Splatter)));
+    }),
+    ("music-turntable-lyrics", |app| {
+        singing(app);
+        app.update(Msg::Prefs(PrefsMsg::Cover(CoverStyle::Turntable)));
+        app.update(Msg::Prefs(PrefsMsg::Record(RecordKind::Picture)));
+        app.update(Msg::Prefs(PrefsMsg::Words(WordMotion::Ball)));
+    }),
+    ("music-cassette", |app| {
+        playing(app);
+        app.update(Msg::Prefs(PrefsMsg::Cover(CoverStyle::Cassette)));
+    }),
+    ("music-cassette-lyrics", |app| {
+        singing(app);
+        app.update(Msg::Prefs(PrefsMsg::Cover(CoverStyle::Cassette)));
+        app.update(Msg::Prefs(PrefsMsg::Words(WordMotion::Sweep)));
+    }),
+    ("music-loading", |app| {
+        playing(app);
+        app.update(Msg::Music(MusicMsg::ShowLyrics));
+    }),
+    ("music-closed", |app| {
+        playing(app);
+        app.expanded = false;
+    }),
+];
+
+fn playing(app: &mut Notch) {
+    app.tab = Tab::Music;
+    app.update(Msg::Music(MusicMsg::Follow));
+    let song = Playing {
+        id: "1".into(),
+        player: "Spotify".into(),
+        title: "A song with quite a long title for one line".into(),
+        artist: "Somebody".into(),
+        duration: 214_000,
+        position: 72_000,
+        playing: true,
+        cover: None,
+    };
+    app.update(Msg::Music(MusicMsg::Now(Ok(Some(song)))));
+    let pixels: Vec<u8> = (0..320 * 320).flat_map(|i| [230 - (i / 320 / 3) as u8, (i % 320 / 3) as u8 + 40, (i / 320 / 2) as u8 + 30, 255]).collect();
+    let cover = std::sync::Arc::new(crate::core::cover::Cover::new(320, 320, &pixels));
+    app.update(Msg::Music(MusicMsg::Cover("1".into(), Some(cover))));
+}
+
+fn singing(app: &mut Notch) {
+    playing(app);
+    app.update(Msg::Music(MusicMsg::ShowLyrics));
+    let lines = [
+        "", "The first line is over", "So is the second one", "This one is being sung right now, and it needs two rows",
+        "Here comes the next one", "", "And the one after the break", "Then another line", "And the last one",
+    ];
+    let lines = lines.iter().zip(0..).map(|(l, n)| (n * 22_000, l.to_string())).collect();
+    app.update(Msg::Music(MusicMsg::Lyrics("1".into(), Lyrics::Synced(lines))));
+}
+
+const PAGES: &[(&str, Setup)] = &[
+    ("settings-general", |_| {}),
+    ("settings-appearance", |app| app.page = Page::Appearance),
+    ("settings-music", |app| {
+        app.page = Page::Music;
+        app.update(Msg::Music(MusicMsg::Follow));
+    }),
+    ("settings-updates", |app| {
+        app.page = Page::Updates;
         app.service.installed = true;
         app.service.version = Some("0.19.0".into());
         app.update(Msg::Update(UpdateMsg::Checked(Ok(("99.0.0".into(), "0.20.0".into())), false)));
         busy(app);
     }),
-    ("tools", |app| app.tab = Tab::Tools),
-    ("settings", |app| app.tab = Tab::Prefs),
+    ("settings-light", |app| app.update(Msg::Prefs(PrefsMsg::Theme(crate::core::theme::ThemePreset::FrostLight)))),
 ];
 
 #[test]
@@ -186,6 +281,7 @@ fn shots() {
         let theme = *ui.app().theme();
         let mut arena = UiArena::default();
         (arena.viewport_width, arena.viewport_height) = (w, h);
+        arena.measured_heights = ui.arena().measured_heights.clone();
         let root = ui.app().view(&mut arena, &theme);
         let mut pixels = gpu.render_scene(&mut arena, &mut text, root, DESKTOP).unwrap();
         if name.ends_with("-hover") {
@@ -195,6 +291,21 @@ fn shots() {
             let root = ui.app().view(&mut arena, &theme);
             pixels = gpu.render_scene(&mut arena, &mut text, root, DESKTOP).unwrap();
         }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/shots/{name}.png"));
+        save_png(&path, gpu.width(), gpu.height(), &pixels).unwrap();
+    }
+
+    let (w, h) = SETTINGS_SIZE;
+    let mut gpu = HeadlessRenderer::new((w * SCALE) as u32, (h * SCALE) as u32, SCALE).unwrap();
+    for (name, setup) in PAGES {
+        let mut app = Notch::new(Gateway::new(String::new()));
+        connected(&mut app);
+        setup(&mut app);
+        let theme = *app.theme();
+        let mut arena = UiArena::default();
+        (arena.viewport_width, arena.viewport_height) = (w, h);
+        let root = super::settings(&app, &mut arena, &theme);
+        let pixels = gpu.render_scene(&mut arena, &mut text, root, DESKTOP).unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/shots/{name}.png"));
         save_png(&path, gpu.width(), gpu.height(), &pixels).unwrap();
     }

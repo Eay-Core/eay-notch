@@ -860,6 +860,7 @@ dependencies = [
  "minisign-verify",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "serde",
@@ -872,8 +873,9 @@ dependencies = [
 
 [[package]]
 name = "eayui-components"
-version = "0.24.0"
-source = "git+https://github.com/Eay-Core/eayui?rev=3d2f43c59d1b9fc9341237aa8c78ddb62e746797#3d2f43c59d1b9fc9341237aa8c78ddb62e746797"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65dd5bb2596fb8591388ff79d3667cde20ae4580ecb599b928b1fca535e36610"
 dependencies = [
  "eayui-core",
  "eayui-icons",
@@ -885,8 +887,9 @@ dependencies = [
 
 [[package]]
 name = "eayui-core"
-version = "0.24.0"
-source = "git+https://github.com/Eay-Core/eayui?rev=3d2f43c59d1b9fc9341237aa8c78ddb62e746797#3d2f43c59d1b9fc9341237aa8c78ddb62e746797"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33e97f01107f15300bf9f0f7dc6b1aecac84d2f73ec078aab74086827e2714d1"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -923,21 +926,24 @@ dependencies = [
 
 [[package]]
 name = "eayui-emoji-font"
-version = "0.24.0"
-source = "git+https://github.com/Eay-Core/eayui?rev=3d2f43c59d1b9fc9341237aa8c78ddb62e746797#3d2f43c59d1b9fc9341237aa8c78ddb62e746797"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ec021b91c9bb292d3f96510247170532fb57df7e37056c969d9d2c694b56d04"
 
 [[package]]
 name = "eayui-icons"
-version = "0.24.0"
-source = "git+https://github.com/Eay-Core/eayui?rev=3d2f43c59d1b9fc9341237aa8c78ddb62e746797#3d2f43c59d1b9fc9341237aa8c78ddb62e746797"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0c0c5bdddff7709e6b093774d8553ec381ee0f2f6029cc261b6166c3bdbf7bf"
 dependencies = [
  "eayui-core",
 ]
 
 [[package]]
 name = "eayui-macros"
-version = "0.24.0"
-source = "git+https://github.com/Eay-Core/eayui?rev=3d2f43c59d1b9fc9341237aa8c78ddb62e746797#3d2f43c59d1b9fc9341237aa8c78ddb62e746797"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d7d9e229af61e5b4c05cd3d534cbfaa4fab8f2b797819315f99c16dcad1efd2"
 dependencies = [
  "proc-macro2",
  "quote",

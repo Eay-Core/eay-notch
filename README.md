@@ -10,7 +10,8 @@ An agentic notch for macOS and Windows, for [`eay-core`](https://github.com/Eay-
 - **Delegate:** click the notch, type a task and watch the answer as it is written. Pick the agent and the project, ask follow-up questions, or stop it. Tools that write wait for your approval.
 - **Usage:** tokens, requests and estimated cost for today, 7 or 30 days, split by provider and model, and with eay-core 0.20 or newer also by app. It also shows what is left of your subscriptions, such as the 5-hour and weekly limits of Claude and Codex, and when they reset.
 - **Shelf:** drag files onto the notch and send them with AirDrop, or with the share window on Windows. The last 20 copied texts, files and images are there too; click one to copy it again.
-- **Tools:** screenshot, terminal, mute, lock, keep the computer awake and a quick note.
+- **Music:** the song that is playing in Spotify or Apple Music with its cover, buttons and lyrics that follow it. On Windows also from browsers and other players.
+- **Tools:** screenshot, terminal, mute, lock, dark mode, keep the computer awake, copy text from the screen, format JSON, remove formatting, IP address, a quick note, and how busy the computer is.
 - **Timer:** focus sessions with short breaks and a longer rest after four of them.
 
 Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to open the notch with the cursor in the task field. Esc closes it.
@@ -18,6 +19,8 @@ Turn on the shortcut in Settings (⌥ Space, or Ctrl+Alt+Space on Windows) to op
 The glass is Apple's own Liquid Glass on macOS 26 or newer, and a blur of the desktop on Windows 11. Older versions of both get a solid panel. Settings has five presets, Control Center, Crystal, Tinted, Frosted and Smoke, and separate controls for layout, material, darkness, tint and edge light. The tint uses the accent colour.
 
 Clipboard history is kept in memory only and skips items that password managers mark as secret. Turn it off in Settings under "Remember copied items".
+
+Music is off until you turn it on in its tab. macOS then asks whether the notch may control Spotify or Music. Lyrics are a second switch: they come from [LRCLIB](https://lrclib.net), and the notch sends it the title, artist and length of each song. LRCLIB does not have every song.
 
 On a screen without a camera housing the notch can tuck itself away until you point at the top edge. That is on by default on Windows. There the notch also stays behind full-screen apps.
 
@@ -52,7 +55,7 @@ eay-gateway          # in one terminal
 cargo run --release  # in another
 ```
 
-Click the top strip to open or close the panel. The app has no Dock icon or taskbar button; quit it at the bottom of Settings.
+Click the top strip to open or close the panel. The app has no Dock icon or taskbar button; quit it in the settings window.
 
 ## Configuration
 

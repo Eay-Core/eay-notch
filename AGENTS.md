@@ -11,17 +11,22 @@ src/
 │   ├── ask.rs         # AskMsg: tasks, the answer as it is written, agent and project
 │   ├── gateway.rs     # GatewayMsg: install, start and update the gateway, open at login
 │   ├── island.rs      # Springs, glass, open/close on hover and file drag
-│   ├── prefs.rs       # PrefsMsg
+│   ├── music.rs       # MusicMsg: the song, its cover and lyrics, position between two looks
+│   ├── prefs.rs       # PrefsMsg, pages, opening and closing the settings window
 │   ├── shelf.rs       # ShelfMsg: dropped files, clipboard history, sharing
 │   ├── timer.rs       # TimerMsg
+│   ├── tools.rs       # ToolMsg: quick actions, clipboard helpers, note, load
 │   ├── update.rs      # UpdateMsg: looks for new versions, says so once, starts the update
 │   └── usage.rs       # UsageMsg: range and data of the Usage tab, subscription limits
 ├── core/              # Pure domain, gateway HTTP/SSE client, persistent prefs
 │   ├── ask.rs         # One task: sends it, reads the answer stream, can hang up
 │   ├── brand.rs       # Name, logo and colour of a provider, from assets/providers
+│   ├── cover.rs       # Cover of a song, the backdrop and the colour taken from it
 │   ├── gateway.rs
+│   ├── json.rs        # Formats JSON without changing its values
 │   ├── limits.rs      # What is left of each subscription account
 │   ├── look.rs        # Glass presets, layout, material, darkness, tint, edge light
+│   ├── music.rs       # Song, lyrics, reading LRC and the answers of LRCLIB
 │   ├── prefs.rs
 │   ├── shelf.rs       # Clip, Shelf, thumbnails
 │   ├── theme.rs       # Colour themes, accents, translucent colour tokens
@@ -31,15 +36,18 @@ src/
 │   ├── mod.rs         # Sizes, shared types, picks macos/ or windows/
 │   ├── gateway.rs     # Finds, installs, starts, restarts and updates eay-gateway
 │   ├── hotkey.rs      # Global shortcut
+│   ├── music.rs       # When to look at the player, covers, asking LRCLIB
 │   ├── update.rs      # Newest versions on GitHub, comparing versions
 │   ├── macos/         # AppKit. windows/ has the same files with the same functions (Win32, WinRT)
 │   │   ├── window.rs      # Fixed window, its shape and pointer area. macOS: native Liquid Glass
 │   │   ├── tiles.rs       # One native glass view per block of the panel. Windows: nothing, eayui does it
 │   │   ├── pasteboard.rs  # Watches, reads and writes the clipboard (text, files, images)
+│   │   ├── ocr.rs         # Text in a part of the screen (Vision, or Windows OCR)
+│   │   ├── player.rs      # What plays and its buttons (AppleScript, or the Windows media controls)
 │   │   ├── share.rs       # AirDrop window, or the Windows share window
 │   │   ├── installer.rs   # Replaces and restarts the notch: Homebrew, or the zip on Windows
 │   │   ├── login.rs       # Open at login (SMAppService, or the Run registry key)
-│   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake
+│   │   └── system.rs      # Clock, battery, notify, quick actions, keep awake, load
 │   └── windows/
 └── ui/                # Pure rendering functions reading `&Notch` snapshots
     ├── mod.rs         # Island surface, compact strip, header with tabs, panel
@@ -47,11 +55,13 @@ src/
     ├── controls.rs    # Shared tile, card, pill, icon button, segments, field, group
     ├── agents.rs
     ├── ask.rs
+    ├── lyrics.rs      # Lyrics that scroll with the song
+    ├── music.rs       # The song on its stage, and the closed notch while it plays
+    ├── settings.rs    # The settings window
     ├── shelf.rs
     ├── timer.rs
     ├── tools.rs
     ├── usage.rs
-    ├── prefs.rs
     └── shots.rs       # Test that draws the panel to target/shots
 ```
 
@@ -83,6 +93,25 @@ src/
 - `theme.colors.canvas` must stay transparent black. Any other colour paints over the glass.
 - Panel height follows the content. A tab returns its content at natural height and must not add its own scroll area.
 - `hide_from_dock` must run before the window exists, or the notch is missing over full-screen apps.
+
+## Settings Window
+
+- An ordinary eayui window, drawn by `view_for_window`. `settings::sheet` is one sheet of glass over the whole window with the look of the notch, made by eayui's `system_glass` on both systems. On it use the own `section`, not `controls::card` or `tile`, whose glass belongs to the notch window.
+- macOS: the content goes up to the top edge below the title bar, so keep `window::TITLE_BAR` free of controls.
+- eayui calls `on_frame` for every window without saying which. `is_settings_frame` tells them apart by width; without it the island follows the frames of the settings window. Keep `SETTINGS_SIZE` and `CANVAS` different.
+- `platform::window::window()` is always the notch. Never use the first or the key window of the app.
+- The test harness only looks into the main window. `ui::alone` shows the settings in one.
+
+## Music
+
+- Off by default, and lyrics are a second switch. Lyrics send the title, artist and length of the song to LRCLIB and nothing else; say so wherever they can be turned on.
+- macOS: never ask a player that is not running, because AppleScript would start it. Players announce changes. Looking without news stays rare (`PAUSE_FAST`, `PAUSE_SLOW`), because an `osascript` call costs about 0.15 s of processor time.
+- AppleScript writes decimals with the comma of the user's language. Ask for whole milliseconds.
+- With `Backdrop::Colours` the stage is dark in every theme, so its text is white. With `Backdrop::Theme` it is a tile like in the other tabs. Take text colours from `music::ink` and `music::faint`, which know both. `core/cover.rs` keeps the backdrop dark enough for white text at 60%.
+- The light and the bars move in steps (`STEP`, and `SMOOTH_STEP` while a record turns or words are sung on screen), not with `loop_phase` or a spring: that would draw every frame of the screen and take about 12% of a processor core all day, instead of 1%.
+- `VinylRecord` and `CassetteTape` ask for 60 frames a second, and a tone arm that follows the song exactly for 120. `music::cover` drops that request while the song plays, and `Music::groove` moves the arm in steps. Without either an open tab takes 17% of a core instead of 4%.
+- `LyricsView` lays out every line of the song in each frame, also those out of sight. Lyrics cost twice as much as the record.
+- Everything that is loaded for a song carries its id, and is dropped if another song plays by then.
 
 ## Provider Logos
 

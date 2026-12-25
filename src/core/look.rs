@@ -19,6 +19,7 @@ macro_rules! choices {
         }
     };
 }
+pub(crate) use choices;
 
 choices! {
     /// One sheet of glass, or a separate piece for every block like Control Center.

@@ -3,6 +3,22 @@
 All notable changes to eay-notch are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Music tab: the song that is playing on a background in the colours of its cover, with a record that slides out of the cover and turns, buttons for pause, next and previous, and a bar to drag to another place in the song. The closed notch shows the cover and moving bars while music plays. On macOS it follows Spotify and Apple Music, on Windows every app that uses the media controls of the system. It is off until you turn it on, because macOS then asks for permission.
+- Settings for the Music tab: the cover plain, as a sleeve with its record, as a record alone, on a turntable or as a cassette. Records come in five kinds, from black vinyl to CD. The background takes the colours of the cover or the theme of the notch, and the words of the lyrics come alive in seven ways.
+- Tap the record or the cassette to pause and play, and turn the record by hand to look for a place in the song.
+- Buttons that open Spotify or Apple Music while nothing is playing.
+- Lyrics that scroll with the song, from lrclib.net. Click a line to hear it. Off until you turn them on: it sends the title, artist and length of each song there.
+- Tools: switch between light and dark, copy the text in a part of the screen, format copied JSON, remove the formatting of copied text, and copy the IP address of the computer. The tab also shows how busy the processor and memory are and how much disk space is free.
+
+### Changed
+
+- Settings have their own window, made of the same glass as the notch, with pages for general settings, appearance, music and updates. Previewing the animation no longer hides them.
+- Uses eayui 0.26, with Geist as the font.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

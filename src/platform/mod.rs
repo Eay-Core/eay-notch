@@ -12,6 +12,7 @@ pub use windows::*;
 
 pub mod gateway;
 pub mod hotkey;
+pub mod music;
 pub mod update;
 
 use std::cell::Cell;
@@ -23,6 +24,9 @@ pub const PANEL_WIDTH: f32 = 640.0;
 pub const PANEL_MAX_HEIGHT: f32 = 420.0;
 /// Panel plus room for the spring to overshoot and for the shadow.
 pub const CANVAS: (f32, f32) = (PANEL_WIDTH + 100.0, PANEL_MAX_HEIGHT + 60.0);
+/// Of the settings window. Its width must differ from the notch window, see `is_settings_frame`.
+pub const SETTINGS_SIZE: (f32, f32) = (700.0, 560.0);
+pub const SETTINGS_TITLE: &str = "eay-notch Settings";
 /// Closed island on a screen without a camera housing.
 pub const PILL: Shape = Shape { w: 190.0, h: 34.0, radius: 12.0 };
 /// What stays visible of an idle island that tucks itself away.
@@ -65,6 +69,17 @@ pub enum QuickAction {
     OpenTerminal,
     ToggleMute,
     LockScreen,
+    DarkMode,
+}
+
+/// How busy the computer is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Load {
+    /// Percent.
+    pub cpu: u8,
+    /// Percent.
+    pub memory: u8,
+    pub free_gb: u32,
 }
 
 /// Frames the window outline waits before it grows. The GPU shows a frame later than the system

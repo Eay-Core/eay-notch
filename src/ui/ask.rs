@@ -1,6 +1,6 @@
 //! Ask tab: suggestions, answers, and the task composer pinned below them.
 
-use crate::app::{AskMsg, FIELD_TASK, Msg, Notch, Picker, QUICK_PROMPTS};
+use crate::app::{AskMsg, FIELD_TASK, Msg, Notch, Picker, QUICK_PROMPTS, ToolMsg};
 use crate::core::gateway::Gateway;
 use crate::ui::controls::{card, field, group, icon, icon_button, pill, quiet};
 use eayui_components::{IconKind, LoadingDots, Typeset, ui};
@@ -36,7 +36,7 @@ pub fn view(app: &Notch, arena: &mut UiArena, t: &EayTheme) -> NodeId {
     }
 
     for entry in &app.ask.history {
-        let copy = Msg::CopyText(entry.answer.clone(), "Answer copied".into());
+        let copy = Msg::Tool(ToolMsg::Copy(entry.answer.clone(), "Answer copied".into()));
         let copy = icon_button(arena, t, IconKind::Clipboard, "Copy answer", c.text_muted, copy);
         let answer = Typeset::markdown(entry.answer.as_str()).build(arena, t);
         let answer = group(app, arena, t, 14.0, vec![answer]);

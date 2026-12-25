@@ -24,7 +24,7 @@ impl Notch {
     }
 
     /// Whether only a thin handle shows at the edge of the screen.
-    fn is_tucked(&self) -> bool {
+    pub(super) fn is_tucked(&self) -> bool {
         let idle = !self.is_waiting() && self.runs.is_empty() && self.ask.running.is_none() && !self.timer.is_running();
         self.prefs.tuck_away && !window::has_notch() && idle && !self.hovering && !self.files_over
     }

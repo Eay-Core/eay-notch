@@ -4,30 +4,34 @@ mod agents;
 mod ask;
 mod gateway;
 mod island;
+mod music;
 mod prefs;
 mod shelf;
 mod timer;
+mod tools;
 mod update;
 mod usage;
 
 pub use agents::{AgentsMsg, Reply};
 pub use ask::{AskMsg, Picker};
 pub use gateway::GatewayMsg;
-pub use prefs::PrefsMsg;
+pub use music::MusicMsg;
+pub use prefs::{Page, PrefsMsg};
 pub use shelf::ShelfMsg;
 pub use timer::TimerMsg;
+pub use tools::ToolMsg;
 pub use update::{UpdateMsg, VERSION};
 pub use usage::UsageMsg;
 
 use crate::core::gateway::{Approval, Event, Gateway, Question, Waiting};
 use crate::core::prefs::Prefs;
-use crate::core::shelf::{Clip, Shelf};
+use crate::core::shelf::Shelf;
 use crate::core::theme;
 use crate::core::timer::Timer;
 use crate::platform::gateway::find as find_gateway;
-use crate::platform::{self, BatteryInfo, QuickAction, Shape, Tile, hotkey, pasteboard, system, window};
+use crate::platform::{self, BatteryInfo, Shape, Tile, hotkey, pasteboard, player, system, window};
 use crate::ui;
-use eayui_core::{AppHandle, DroppedFile, EayApp, EayTheme, Message, NodeId, Rgba, ScrollId, UiArena, WindowConfig, spawn};
+use eayui_core::{AppHandle, DroppedFile, EayApp, EayTheme, Message, NodeId, Rgba, ScrollId, UiArena, WindowConfig, WindowKey, spawn};
 use std::time::{Duration, Instant};
 use winit::keyboard::{ModifiersState, NamedKey};
 
@@ -56,8 +60,8 @@ pub enum Tab {
     Shelf,
     Timer,
     Tools,
-    Prefs,
     Usage,
+    Music,
 }
 
 impl Tab {
@@ -67,7 +71,7 @@ impl Tab {
             Tab::Ask => 2,
             Tab::Timer => 3,
             Tab::Tools => 4,
-            Tab::Prefs => 5,
+            Tab::Music => 5,
             Tab::Shelf => 6,
             Tab::Usage => 7,
         }
@@ -84,8 +88,6 @@ pub enum Msg {
     Hover(bool),
     /// The pointer stayed where it was for the configured delay.
     HoverSettled(u64),
-    PreviewAnim,
-    PreviewReopen,
     Prefs(PrefsMsg),
     Quit,
     /// The gateway's version, and what waits for a person.
@@ -97,16 +99,11 @@ pub enum Msg {
     Ask(AskMsg),
     Usage(UsageMsg),
     Failed(String),
-    CopyText(String, String),
-    PasteToNote,
-    Pasted(Option<String>),
-    ClearNote,
     Timer(TimerMsg),
     Update(UpdateMsg),
     SystemSnapshot(Option<BatteryInfo>, String),
-    RunAction(QuickAction),
-    ToggleAwake,
-    Awake(Result<bool, String>),
+    Tool(ToolMsg),
+    Music(MusicMsg),
     Shelf(ShelfMsg),
     Feedback(String),
 }
@@ -151,15 +148,17 @@ pub struct Notch {
     /// Counts the starts of the timer.
     timer_start: u64,
     pub updates: update::Updates,
-    pub note: String,
+    pub tools: tools::Tools,
+    pub music: music::Music,
+    /// The settings window while it is open, and the page it shows.
+    settings: Option<WindowKey>,
+    pub page: Page,
     pub battery: Option<BatteryInfo>,
     pub clock: String,
     pub shelf: Shelf,
     files_over: bool,
     /// Glass tiles as last placed, to notice when they still move.
     tiles: Vec<Tile>,
-    /// Keeping the computer from sleeping.
-    pub awake: bool,
 }
 
 impl Notch {
@@ -197,13 +196,15 @@ impl Notch {
             timer: Timer::default(),
             timer_start: 0,
             updates: update::Updates::default(),
-            note: String::new(),
+            tools: tools::Tools::default(),
+            music: music::Music::default(),
+            settings: None,
+            page: Page::default(),
             battery: None,
             clock: "--:--".into(),
             shelf: Shelf::default(),
             files_over: false,
             tiles: Vec::new(),
-            awake: false,
         }
     }
 
@@ -245,9 +246,9 @@ impl Notch {
         self.feedback = None;
         self.ask.picker = None;
         match tab {
-            Tab::Prefs => self.check_service(),
             Tab::Ask => self.load_targets(),
             Tab::Usage => self.refresh_usage(),
+            Tab::Music => self.music.players = crate::platform::player::installed(),
             _ => {}
         }
     }
@@ -296,6 +297,8 @@ impl EayApp for Notch {
         hotkey::listen(move || summon_handle.dispatch(Msg::Ask(AskMsg::Summon)));
 
         update::watch(handle.clone());
+        player::listen();
+        music::follow(handle.clone());
         let hover_handle = handle.clone();
         spawn(move || {
             let mut inside = false;
@@ -338,10 +341,15 @@ impl EayApp for Notch {
 
     fn on_frame(&mut self, arena: &mut UiArena, _theme: &EayTheme) {
         arena.reduced_motion = arena.prefers_reduced_motion;
+        if self.is_settings_frame(arena) {
+            return;
+        }
         self.follow_file_drag(arena.files_hovering);
         self.step_island(arena);
         self.step_tiles(arena);
         self.step_focus(arena);
+        self.step_music(arena.reduced_motion);
+        self.step_load();
         if std::mem::take(&mut self.remeasure)
             && let Some(handle) = &self.handle
         {
@@ -350,7 +358,8 @@ impl EayApp for Notch {
     }
 
     fn update(&mut self, msg: Msg) {
-        self.remeasure = true;
+        // A step of the music never changes a height, and it comes ten times a second.
+        self.remeasure |= msg != Msg::Music(MusicMsg::Tick);
         match msg {
             Msg::Attach => { window::attach(); self.sync_glass(); self.sync_shortcut(); }
             // Hovering already opened it, so the click that follows must not close it again.
@@ -361,13 +370,6 @@ impl EayApp for Notch {
             Msg::SelectTab(tab) => self.open_tab(tab),
             Msg::Hover(inside) => self.set_hovering(inside),
             Msg::HoverSettled(id) => if id == self.hover_gen { self.hover_settled(); },
-            Msg::PreviewAnim => {
-                self.set_expanded(false);
-                if let Some(handle) = self.handle.clone() {
-                    spawn(move || { std::thread::sleep(Duration::from_millis(700)); handle.dispatch(Msg::PreviewReopen); });
-                }
-            }
-            Msg::PreviewReopen => { self.tab = Tab::Prefs; self.set_expanded(true); }
             Msg::Prefs(msg) => self.update_prefs(msg),
             // Without a Dock icon or a menu this is the only way out.
             Msg::Quit => std::process::exit(0),
@@ -378,53 +380,19 @@ impl EayApp for Notch {
             Msg::Ask(msg) => self.update_ask(msg),
             Msg::Usage(msg) => self.update_usage(msg),
             Msg::Failed(e) => self.error = Some(e),
-            Msg::CopyText(text, label) => {
-                if let Some(handle) = self.handle.clone() {
-                    spawn(move || match pasteboard::copy(&Clip::Text(text)) {
-                        Ok(()) => handle.dispatch(Msg::Feedback(label)),
-                        Err(e) => handle.dispatch(Msg::Failed(e)),
-                    });
-                }
-            }
-            Msg::PasteToNote => {
-                if let Some(handle) = self.handle.clone() {
-                    spawn(move || handle.dispatch(Msg::Pasted(pasteboard::text())));
-                }
-            }
-            Msg::Pasted(Some(text)) => { self.feedback = Some(format!("Pasted {} characters", text.chars().count())); self.note = text; self.error = None; }
-            Msg::Pasted(None) => self.error = Some("There is no text on the clipboard".into()),
-            Msg::ClearNote => self.note.clear(),
             Msg::Timer(msg) => self.update_timer(msg),
             Msg::Update(msg) => self.update_updates(msg),
             Msg::SystemSnapshot(batt, clock) => { self.battery = batt; self.clock = clock; }
-            Msg::RunAction(action) => {
-                if let Some(handle) = self.handle.clone() {
-                    spawn(move || match system::run_quick_action(action) {
-                        Ok(msg) => handle.dispatch(Msg::Feedback(msg)),
-                        Err(e) => handle.dispatch(Msg::Failed(e)),
-                    });
-                }
-            }
+            Msg::Tool(msg) => self.update_tools(msg),
+            Msg::Music(msg) => self.update_music(msg),
             Msg::Shelf(msg) => self.update_shelf(msg),
-            Msg::ToggleAwake => {
-                let on = !self.awake;
-                if let Some(handle) = self.handle.clone() {
-                    spawn(move || handle.dispatch(Msg::Awake(system::set_awake(on).map(|()| on))));
-                }
-            }
-            Msg::Awake(Ok(on)) => {
-                self.awake = on;
-                self.error = None;
-                self.feedback = Some(format!("Your {} {}", platform::DEVICE, if on { "stays awake" } else { "can sleep again" }));
-            }
-            Msg::Awake(Err(e)) => self.error = Some(e),
             Msg::Feedback(text) => { self.error = None; self.feedback = Some(text); }
         }
     }
 
     fn on_field_change(&mut self, field: u64, text: &str) {
         self.remeasure = true;
-        match field { FIELD_TASK => self.ask.draft = text.to_string(), FIELD_NOTE => self.note = text.to_string(), _ => self.type_answer(field, text) }
+        match field { FIELD_TASK => self.ask.draft = text.to_string(), FIELD_NOTE => self.tools.note = text.to_string(), _ => self.type_answer(field, text) }
     }
 
     fn on_field_submit(&mut self, field: u64) {
@@ -432,8 +400,28 @@ impl EayApp for Notch {
     }
 
     fn on_key_named(&mut self, key: NamedKey, _modifiers: ModifiersState) {
-        if key == NamedKey::Escape && self.expanded {
-            self.dismiss();
+        if key == NamedKey::Escape {
+            if self.expanded { self.dismiss() } else { self.close_settings() }
+        }
+    }
+
+    fn on_key_char(&mut self, key: &str, modifiers: ModifiersState) {
+        if key == "w" && (modifiers.super_key() || modifiers.control_key()) {
+            self.close_settings();
+        }
+    }
+
+    fn on_drag(&mut self, msg: Msg, ratio_x: f32, _ratio_y: f32) {
+        match msg {
+            Msg::Music(MusicMsg::Scrub) => self.scrub(ratio_x),
+            Msg::Music(MusicMsg::Turn) => self.turn_record(ratio_x),
+            _ => {}
+        }
+    }
+
+    fn on_drag_end(&mut self, msg: Msg) {
+        if matches!(msg, Msg::Music(MusicMsg::Scrub | MusicMsg::Turn)) {
+            self.end_scrub();
         }
     }
 
@@ -445,5 +433,13 @@ impl EayApp for Notch {
 
     fn view(&self, arena: &mut UiArena, t: &EayTheme) -> NodeId {
         ui::root(self, arena, t)
+    }
+
+    fn view_for_window(&self, window: WindowKey, arena: &mut UiArena, t: &EayTheme) -> NodeId {
+        if window.is_main() { self.view(arena, t) } else { ui::settings(self, arena, t) }
+    }
+
+    fn on_window_closed(&mut self, _window: WindowKey) {
+        self.settings = None;
     }
 }
