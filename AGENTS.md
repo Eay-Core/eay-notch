@@ -143,7 +143,7 @@ src/
 
 ## Usage
 
-- The gateway takes seconds to add up a long range (six for everything, with half a year of data). `UsageTab::data` keeps the answer of each range, and the tab shows `chart::waiting` and `bone` until the first one is there. Never show the numbers of another range meanwhile.
+- The gateway needs about 0.4 s to add up everything (140 days of data), and several seconds while the computer is busy, which is often when agents work (Eay-Core/eay-core#136). `UsageTab::data` keeps the answer of each range, and the tab shows `chart::waiting` and `bone` until the first one is there. Never show the numbers of another range meanwhile.
 
 ## Provider Logos
 

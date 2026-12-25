@@ -53,7 +53,7 @@ impl Calendar {
 pub struct UsageTab {
     pub range: Range,
     pub calendar: Option<Calendar>,
-    /// The last answer for each range. The gateway takes seconds for a long one, so the old numbers
+    /// The last answer for each range. The gateway can take seconds for a long one, so the old numbers
     /// stay on screen while it adds up the new ones.
     pub data: HashMap<Range, Usage>,
     /// Ranges the gateway has not answered yet.
