@@ -101,9 +101,6 @@ pub fn raise_settings(dark: bool) {
         #[allow(deprecated)]
         app.activateIgnoringOtherApps(true);
         win.makeKeyAndOrderFront(None);
-        if let Some(view) = win.contentView() {
-            super::layers::free_when_closed(&view);
-        }
     }
 }
 
@@ -216,17 +213,6 @@ pub fn set_shape(shape: Shape) {
     let Some(win) = window() else {
         return;
     };
-    // wgpu marks its layer opaque whenever it configures the surface, which would hide the glass.
-    if let Some(layers) = win
-        .contentView()
-        .and_then(|v| v.layer())
-        .and_then(|l| unsafe { l.sublayers() })
-    {
-        for layer in layers.iter().filter(|l| l.isOpaque()) {
-            layer.setOpaque(false);
-        }
-    }
-
     let frame = win.frame();
     let (w, h) = (f64::from(shape.w), f64::from(shape.h));
     let x = (frame.size.width - w) / 2.0;

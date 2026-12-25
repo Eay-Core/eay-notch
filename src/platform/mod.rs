@@ -25,7 +25,7 @@ pub const PANEL_WIDTH: f32 = 640.0;
 pub const PANEL_MAX_HEIGHT: f32 = 420.0;
 /// Panel plus room for the spring to overshoot and for the shadow.
 pub const CANVAS: (f32, f32) = (PANEL_WIDTH + 100.0, PANEL_MAX_HEIGHT + 60.0);
-/// Of the settings window. Its width must differ from the notch window, see `is_settings_frame`.
+/// Of the settings window.
 pub const SETTINGS_SIZE: (f32, f32) = (700.0, 560.0);
 pub const SETTINGS_TITLE: &str = "eay-notch Settings";
 /// Closed island on a screen without a camera housing.

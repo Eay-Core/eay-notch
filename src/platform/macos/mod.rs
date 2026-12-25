@@ -2,7 +2,6 @@
 
 pub mod installer;
 pub mod keychain;
-mod layers;
 pub mod login;
 pub mod ocr;
 pub mod pasteboard;

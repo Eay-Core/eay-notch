@@ -6,7 +6,7 @@ use crate::core::music::{Backdrop, CoverStyle, RecordKind, WordMotion};
 use crate::core::prefs::{AnimSpeed, AnimStyle, Prefs};
 use crate::core::theme::{self, AccentSwatch, ThemePreset};
 use crate::platform::{SETTINGS_SIZE, SETTINGS_TITLE, hotkey, pasteboard, window};
-use eayui_core::{UiArena, WindowConfig, spawn};
+use eayui_core::{WindowConfig, spawn};
 use std::time::Duration;
 
 /// Pages of the settings window.
@@ -160,20 +160,10 @@ impl Notch {
         }
     }
 
-    /// Whether `arena` belongs to the settings window. The island must not follow its frames.
-    // shortcut: eayui does not tell `on_frame` which window it draws, so the width has to. Use the
-    // window key once `on_frame` gets it.
-    pub(super) fn is_settings_frame(&self, arena: &UiArena) -> bool {
-        self.settings.is_some() && (arena.viewport_width - SETTINGS_SIZE.0).abs() < 2.0
-    }
-
     /// Sends `msg` after `delay`.
     pub(super) fn later(&self, delay: Duration, msg: Msg) {
-        if let Some(handle) = self.handle.clone() {
-            spawn(move || {
-                std::thread::sleep(delay);
-                handle.dispatch(msg);
-            });
+        if let Some(handle) = &self.handle {
+            handle.dispatch_after(delay, msg);
         }
     }
 

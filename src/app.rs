@@ -335,7 +335,7 @@ impl EayApp for Notch {
 
     fn on_frame(&mut self, arena: &mut UiArena, _theme: &EayTheme) {
         arena.reduced_motion = arena.prefers_reduced_motion;
-        if self.is_settings_frame(arena) {
+        if !arena.window.is_main() {
             return;
         }
         self.follow_file_drag(arena.files_hovering);
