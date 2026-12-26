@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
 ### Changed
 
 - Uses eayui 0.28. On macOS, closing the settings window gives its memory back.
