@@ -7,7 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- Uses eayui 0.27. On macOS, closing the settings window gives its memory back.
+- Uses eayui 0.28. On macOS, closing the settings window gives its memory back.
+- Screen readers read the texts in the notch and its settings, not only the buttons.
+
+### Fixed
+
+- Memory grew by gigabytes while the graphics card was stuck, for example while another app kept it busy.
 
 ## [0.6.0] - 2026-12-25
 

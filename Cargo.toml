@@ -7,8 +7,8 @@ license = "MIT"
 repository = "https://github.com/Eay-Core/eay-notch"
 
 [dependencies]
-eayui-core = "0.27.0"
-eayui-components = "0.27.0"
+eayui-core = "0.28.0"
+eayui-components = "0.28.0"
 # The version eayui re-exports key types from.
 winit = "0.30"
 serde = { version = "1", features = ["derive"] }
